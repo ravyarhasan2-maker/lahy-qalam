@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ckb" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://ravyarhasan2-maker.github.io data: blob:;">
+<title>قەڵەمی لاهی · Lahy Qalam</title>
+<link rel="stylesheet" href="css/uifont.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="dark">
+<div id="splash"><div class="splash-in"><img src="img/logo.svg" alt=""><div class="splash-name">قەڵەمی لاهی</div><div class="splash-sub">Lahy Space</div><div class="splash-bar"><i></i></div></div></div>
+<div id="app">
+  <header id="topbar">
+    <button class="brand" id="btnAbout" title=""><img src="img/logo.svg" alt=""><span class="brand-t"><b data-t="appName"></b><small>Lahy Space</small></span></button>
+    <div class="tb-group" id="fileGroup">
+      <button class="tb" data-act="new"><i class="ic ic-new"></i><span data-t="new"></span></button>
+      <button class="tb" data-act="open"><i class="ic ic-open"></i><span data-t="open"></span></button>
+      <button class="tb" data-act="save"><i class="ic ic-save"></i><span data-t="save"></span></button>
+    </div>
+    <div class="tb-group">
+      <button class="tb icon" data-act="undo" data-tt="undo"><i class="ic ic-undo"></i></button>
+      <button class="tb icon" data-act="redo" data-tt="redo"><i class="ic ic-redo"></i></button>
+    </div>
+    <div class="seg" id="levelSeg">
+      <button data-level="object" data-tt="lvlObjectTip"><span data-t="lvlObject"></span></button>
+      <button data-level="glyph" data-tt="lvlGlyphTip"><span data-t="lvlGlyph"></span></button>
+      <button data-level="part" data-tt="lvlPartTip"><span data-t="lvlPart"></span></button>
+    </div>
+    <div class="spacer"></div>
+    <div class="tb-group zoom">
+      <button class="tb icon" data-act="zoomOut">−</button>
+      <button class="tb zoomv" data-act="zoomFit" id="zoomVal">100%</button>
+      <button class="tb icon" data-act="zoomIn">+</button>
+    </div>
+    <button class="tb icon" data-act="settings" data-tt="settings"><i class="ic ic-gear"></i></button>
+    <button class="tb primary" data-act="export"><i class="ic ic-export"></i><span data-t="export"></span></button>
+  </header>
+  <nav id="toolbar">
+    <button class="tool" data-tool="select" data-tt="toolSelect"><i class="ic ic-cursor"></i><span data-t="toolSelectS"></span></button>
+    <button class="tool" data-tool="hand" data-tt="toolHand"><i class="ic ic-hand"></i><span data-t="toolHandS"></span></button>
+    <button class="tool" data-tool="pen" data-tt="toolPen"><i class="ic ic-pen"></i><span data-t="toolPenS"></span></button>
+    <button class="tool" data-act="addText" data-tt="toolText"><i class="ic ic-text"></i><span data-t="toolTextS"></span></button>
+    <button class="tool" data-act="ornaments" data-tt="toolOrn"><i class="ic ic-orn"></i><span data-t="toolOrnS"></span></button>
+    <button class="tool" data-act="templates" data-tt="toolTpl"><i class="ic ic-tpl"></i><span data-t="toolTplS"></span></button>
+    <button class="tool m-more" data-act="image" data-tt="toolImg"><i class="ic ic-img"></i><span data-t="toolImgS"></span></button>
+    <button class="tool m-more" data-act="gallery" data-tt="toolGallery"><i class="ic ic-gallery"></i><span data-t="toolGalleryS"></span></button>
+    <button class="tool" data-act="quran" data-tt="toolQuran"><i class="ic ic-quran"></i><span data-t="toolQuranS"></span></button>
+    <button class="tool m-more" data-act="glyphs" data-tt="toolGlyphs"><i class="ic ic-glyphs"></i><span data-t="toolGlyphsS"></span></button>
+    <button class="tool m-more" data-act="myGlyphs" data-tt="toolMyGlyphs"><i class="ic ic-glyphs"></i><span data-t="toolMyGlyphsS"></span></button>
+    <div class="tool-sep m-more"></div>
+    <button class="tool toggle m-more" data-act="toggleGrid" data-tt="toolGrid"><i class="ic ic-grid"></i><span data-t="toolGridS"></span></button>
+    <button class="tool toggle m-more" data-act="toggleGuides" data-tt="toolGuides"><i class="ic ic-guides"></i><span data-t="toolGuidesS"></span></button>
+    <button class="tool m-more" data-act="guideLines" data-tt="toolGuideLines"><i class="ic ic-ruler"></i><span data-t="toolGuideLinesS"></span></button>
+    <button class="tool m-more" data-act="help" data-tt="toolHelp"><i class="ic ic-help"></i><span data-t="toolHelpS"></span></button>
+    <button class="tool m-more" data-act="lahy" data-tt="lahyCardTitle"><i class="ic ic-lahy"></i><span>Lahy</span></button>
+    <button class="tool mobile-only" data-act="panel" data-tt="panel"><i class="ic ic-sliders"></i><span data-t="panelS"></span></button>
+    <button class="tool mobile-only" data-act="moreTools" data-tt="moreTools"><i class="ic ic-more"></i><span data-t="moreToolsS"></span></button>
+  </nav>
+  <main id="stageWrap">
+    <svg id="stage" xmlns="http://www.w3.org/2000/svg">
+      <defs id="defs"></defs>
+      <g id="vp"><g id="content"></g><g id="ovd"></g></g>
+      <g id="ov"></g>
+    </svg>
+    <div id="hint"></div>
+    <div id="quickbar"></div>
+  </main>
+  <aside id="panel">
+    <div class="sheet-grip" id="sheetGrip"><i></i></div>
+    <div class="tabs" id="tabs">
+      <button data-tab="props" data-t="tabProps"></button>
+      <button data-tab="alts" data-t="tabAlts"></button>
+      <button data-tab="style" data-t="tabStyle"></button>
+      <button data-tab="layers" data-t="tabLayers"></button>
+    </div>
+    <div class="tab-body" id="tabBody"></div>
+  </aside>
+</div>
+<div id="modal" class="hidden"><div class="modal-card" id="modalCard"></div></div>
+<div id="toast"></div>
+<input type="file" id="fileIn" class="hidden">
+<script src="js/hbwasm.js"></script>
+<script src="js/hb.js"></script>
+<script src="js/fontlist.js"></script>
+<script src="js/fonts/amiri.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/shapes.js"></script>
+<script src="js/export.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/templates.js"></script>
+<script src="js/tour.js"></script>
+<script src="js/update.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+_build/
+Android/
+Windows/
+source/android/build-win/
+source/android/assets/
+source/android/test.keystore
+source/android/build/
+*.jks
+key.properties
+node_modules/

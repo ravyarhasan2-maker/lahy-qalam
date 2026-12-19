@@ -1,0 +1,10 @@
+module.exports = async (H) => { const { js, L } = H;
+  await H.closeModal(); await js("localStorage.setItem('lq.ui','l');location.reload()"); await H.sleep(4000);
+  L('CLS', await js('document.documentElement.className'));
+  await H.press('[data-act=settings]'); await H.sleep(500);
+  L('CARD', await js("JSON.stringify(document.getElementById('modalCard').getBoundingClientRect())"), await js('innerHeight'));
+  await H.shot('settings-large'); await H.closeModal();
+  await H.press('[data-act=addText]'); await H.sleep(600); await H.shot('panel-large');
+  L('PANEL', await js("JSON.stringify(document.getElementById('panel').getBoundingClientRect())"));
+  await js("localStorage.setItem('lq.ui','s');location.reload()"); await H.sleep(4000); await H.press('[data-act=settings]'); await H.sleep(500); await H.shot('settings-small');
+};

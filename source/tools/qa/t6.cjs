@@ -1,0 +1,12 @@
+module.exports = async (H) => { const { js, L } = H;
+  await H.closeModal(); await H.sleep(300);
+  const sr = await H.rect('#stage');
+  const z = async () => (await H.state()).z;
+  let a = await z(); await H.pinch(sr[0], sr[1], 80, 220); L('PINCH-empty-center', a, await z());
+  a = await z(); await H.pinch(sr[0], sr[1] + 250, 80, 220); L('PINCH-low', a, await z());
+  await H.press('[data-act=addText]'); await H.sleep(500); await js("document.getElementById('panel').classList.remove('open')"); await H.sleep(400);
+  a = await z(); await H.pinch(sr[0], sr[1], 220, 80); L('PINCH-sel', a, await z());
+  await js("LQ.app.setLevel('glyph')"); a = await z(); await H.pinch(sr[0], sr[1], 80, 220); L('PINCH-glyph', a, await z());
+  await js("LQ.app.setLevel('part')"); a = await z(); await H.pinch(sr[0], sr[1], 80, 220); L('PINCH-part', a, await z());
+  await js("LQ.app.setLevel('object')"); await H.drag(sr[0], sr[1]-100, sr[0]+20, sr[1]-80); a = await z(); await H.pinch(sr[0], sr[1], 80, 220); L('PINCH-afterdrag', a, await z());
+  await H.errs('t6'); };

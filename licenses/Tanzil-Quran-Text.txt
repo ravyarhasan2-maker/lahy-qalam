@@ -1,0 +1,8 @@
+Tanzil Quran Text (Uthmani)
+Source: Tanzil Project - https://tanzil.net
+License: Creative Commons Attribution 3.0
+
+The text is included verbatim, with no changes. Keep this notice and the
+link to tanzil.net with any copy.
+
+Used in Lahy Qalam (app/js/quran-data.js) for the "Quran verses" tool.

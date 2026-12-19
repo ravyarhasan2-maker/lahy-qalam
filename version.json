@@ -1,0 +1,13 @@
+{
+  "versionCode": 6,
+  "versionName": "2.4",
+  "page": "https://ravyarhasan2-maker.github.io/lahy-qalam/",
+  "windows": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Windows.exe",
+  "android": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Android.apk",
+  "notes": {
+    "ckb": "گەشتی فێرکاری ئینتەراکتیڤ بۆ کەسی نوێ، ٨ فۆنتی نوێ (ڕوقعە ئینک، هارماتان، کوفی ئینک و...)، و ئاگادارکردنەوەی نوێکاری.",
+    "ar": "جولة تعليمية تفاعلية للمستخدم الجديد، و٨ خطوط جديدة، وإشعار بالتحديثات.",
+    "fa": "تور آموزشی تعاملی برای کاربر تازه، ۸ قلم جدید و اعلان به‌روزرسانی.",
+    "en": "An interactive tour for new users, 8 new fonts and update notifications."
+  }
+}
