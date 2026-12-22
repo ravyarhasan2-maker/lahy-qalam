@@ -12,6 +12,14 @@ Free calligraphy and logo maker for Arabic, Kurdish (Sorani) and Persian scripts
 
 The app tells you by itself when a new version is out (Settings → Check for updates).
 
+## New in 2.5
+
+- Logo ideas: type a name, pick a style, script and symbol, and get many different logos. Every part stays editable.
+- 3D gold, silver and bronze, paper emboss, fold (ribbon) shading, reflections and more backgrounds.
+- New tools: curve pen, knife, square Kufi builder, image to vector (including several colours), rounding of single corners.
+- 17 ready parts (minaret, mosque, mountains, crown, swash...) and 8 new logo templates.
+- New app icon. Vector PDF and EPS leave out soft shadows and lights, which used to print as solid shapes; the "as on screen" PDF keeps them.
+
 ## New in 2.4
 
 - Interactive first-run tour: a spotlight walks a new user through the real buttons in 12 steps (Kurdish, Arabic, Persian, English). Reopen it from the Guide button.

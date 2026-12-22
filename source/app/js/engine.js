@@ -218,6 +218,8 @@
     return fontLoads[id];
   };
   LQ.fontReady = (id) => !!fonts[id];
+  /* letters of this text that the font cannot draw (they would come out as empty boxes) */
+  LQ.missingChars = (id, text) => { const r = fonts[id]; if (!r || !r.unis || !r.unis.size) return []; const out = []; for (const ch of String(text || '')) { const u = ch.codePointAt(0); if (u <= 32 || u === 0x640 || (u >= 0x200B && u <= 0x200F) || (u >= 0x2028 && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069) || u === 0xFEFF || r.unis.has(u) || out.indexOf(ch) >= 0) continue; out.push(ch); } return out; };
 
   function makeFont(id, bytes) {
     const blob = new HB.Blob(bytes);
@@ -581,7 +583,7 @@
           return [g.px + x * k, g.py - y * k];
         });
         const autoC = isDot && dot && dot.c ? dot.c : (gl.mark && o.mcol ? o.mcol : null);
-        pieces.push({ cmds: warp ? P.map(P.subdiv(cm, maxSeg), warp) : cm, gi: g.i, part: pi, color: (pov.color || ovr.color || autoC || null) });
+        pieces.push({ cmds: warp ? P.map(P.subdiv(cm, maxSeg), warp) : cm, gi: g.i, part: pi, color: (pov.color || (pov.fill ? null : ovr.color || (ovr.fill ? null : autoC)) || null), fill: pov.color ? null : (pov.fill || (ovr.color ? null : ovr.fill) || null) });
       });
     }
     let frame = L.frame.slice();
@@ -739,7 +741,7 @@
       return { pieces: cm.map((c, i) => ({ cmds: c, gi: -1, part: i })), frame: [-w / 2, -h / 2, w / 2, h / 2] };
     }
     if (o.type === 'path') {
-      const cmds = o.pen ? LQ.penOutline(o.pen) : (o.cmds || []);
+      const cmds = o.pen ? LQ.penOutline(o.pen) : o.sp ? LQ.brushOutline(o.sp) : (o.cmds || []);
       const bb = P.bbox(cmds); const fr = isFinite(bb[0]) ? bb : [-10, -10, 10, 10];
       return { pieces: [{ cmds, gi: -1, part: 0 }], frame: fr };
     }

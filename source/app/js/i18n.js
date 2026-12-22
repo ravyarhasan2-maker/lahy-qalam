@@ -117,7 +117,7 @@
     missingSuggest: ['پێشنیار: فۆنتەکانی «Layla Thuluth» و «Layla Diwani» ئازادن (OFL)، دەتوانیت دایانبەزێنیت و لێرە هاوردەیان بکەیت.', 'اقتراح: خطوط Layla Thuluth و Layla Diwani مجانية (OFL).', 'Tip: “Layla Thuluth” and “Layla Diwani” are free (OFL) fonts you can download and import here.'],
     importFont: ['هاوردەکردنی فۆنت (TTF / OTF)', 'استيراد خط (TTF / OTF)', 'Import font (TTF / OTF)'], importAs: ['ئەم فۆنتە سەر بە چ خەتێکە؟', 'إلى أي نوع ينتمي هذا الخط؟', 'Which script is this font?'],
     fontImported: ['فۆنتەکە زیاد کرا', 'تمت إضافة الخط', 'Font added'], fontBad: ['ئەم فایلە فۆنتێکی گونجاو نییە (TTF یان OTF پێویستە)', 'ملف خط غير صالح', 'Not a usable font (TTF or OTF needed)'],
-    noKurdish: ['ئەم فۆنتە پیتەکانی ڕ ۆ ێ ڵی نییە', 'هذا الخط لا يدعم الحروف الكردية كاملة', 'This font lacks some Kurdish letters'],
+    fontLacks: ['ئەم فۆنتە ئەم پیتانەی نییە:', 'هذا الخط لا يحتوي على:', 'This font has no:'], noKurdish: ['ئەم فۆنتە پیتەکانی ڕ ۆ ێ ڵی نییە', 'هذا الخط لا يدعم الحروف الكردية كاملة', 'This font lacks some Kurdish letters'],
     missingChars: ['ئەم پیتانە لەم فۆنتەدا نین:', 'هذه الحروف غير موجودة في الخط:', 'Missing in this font:'],
     removeFont: ['لابردنی فۆنت', 'حذف الخط', 'Remove font'], loading: ['چاوەڕێ بکە…', 'جارٍ التحميل…', 'Loading…'],
     ornTitle: ['ڕازاندنەوە، شێوە و نیشانەکان', 'الزخارف والأشكال', 'Ornaments, shapes & marks'], ornShapes: ['شێوە و چوارچێوە', 'أشكال وإطارات', 'Shapes & frames'],
@@ -225,7 +225,8 @@
   if (!(lang in LANGS)) lang = 'ckb';
   LQ.lang = () => lang;
   LQ.setLang = (l) => { if (l in LANGS) { lang = l; try { localStorage.setItem('lq.lang', l); } catch (e) { /* ignore */ } } };
-  LQ.t = (k) => { const e = D[k]; if (!e) return FA[k] || k; if (lang === 'fa') return FA[k] || e[1] || e[0]; return e[LANGS[lang]] || e[0]; };
+  LQ.t = (k) => { const e = D[k]; if (!e) return FA[k] || k; if (lang === 'fa') return FA[k] || e[3] || e[1] || e[0]; return e[LANGS[lang]] || e[0]; };
+  LQ.addI18n = (o) => Object.assign(D, o);
   LQ.langKeys = () => ({ all: Object.keys(D), fa: Object.keys(FA) });
   LQ.applyI18n = function (root) {
     root = root || document;

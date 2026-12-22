@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const LQ = window.LQ, M = LQ.M, P = LQ.P, t = LQ.t;
-  const VERSION = '2.4.0';
+  const VERSION = '2.5.0';
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -29,6 +29,8 @@
   }
   const ic = (n) => h('i', { class: 'ic ic-' + n });
 
+  /* studio tools (studio.js), set just before start */
+  let X = null;
   /* ---------- state ---------- */
   let uid = 0;
   const newId = () => 'o' + Date.now().toString(36) + (uid++).toString(36);
@@ -44,7 +46,7 @@
   }
   // pick a text colour that shows on the current page background
   function autoInk(st) {
-    const bg = S.doc && S.doc.bg && S.doc.bg.on ? S.doc.bg.c : '#ffffff';
+    const bg = S.doc && S.doc.bg && S.doc.bg.on ? (S.doc.objects.some(o => o.bgimg && o.visible !== false) ? '#000000' : S.doc.bg.t && S.doc.bg.t !== 'solid' ? LQ.stops(S.doc.bg)[Math.floor(LQ.stops(S.doc.bg).length / 2)][1] : S.doc.bg.c) : '#ffffff';
     const m = /^#?([0-9a-f]{6})$/i.exec(bg || '');
     if (S.inkPref && S.inkPref !== 'auto' && String(S.inkPref).toLowerCase() !== String(bg).toLowerCase()) { st.fill.c = S.inkPref; return st; }
     if (m) { const n = parseInt(m[1], 16), lum = (0.299 * (n >> 16) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) / 255; if (lum < 0.45) st.fill.c = '#ffffff'; }
@@ -84,11 +86,14 @@
   }
 
   /* ---------- autosave ---------- */
-  let saveTimer = 0;
-  function autosave() {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { try { localStorage.setItem('lq.doc', JSON.stringify(S.doc)); } catch (e) { /* storage full (big images) */ } }, 700);
+  let saveTimer = 0, saveWarned = false;
+  /* the working copy lives in IndexedDB (room for photos); small designs are mirrored in localStorage for a quick start */
+  function saveNow() {
+    if (!S.doc) return; clearTimeout(saveTimer); const j = JSON.stringify(S.doc), at = Date.now();
+    let ls = false; try { if (j.length < 1500000) { localStorage.setItem('lq.doc', j); localStorage.setItem('lq.docAt', String(at)); ls = true; } else { localStorage.removeItem('lq.doc'); } } catch (e) { try { localStorage.removeItem('lq.doc'); } catch (e2) { /* ignore */ } }
+    return DB.put('kv', { id: 'work', at, j }).then(ok => { if (!ok && !ls && !saveWarned) { saveWarned = true; toast(t('saveFail')); } });
   }
+  function autosave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
 
   /* ---------- native bridges ---------- */
   function toB64(data) {
@@ -132,14 +137,15 @@
       if (this.db) return Promise.resolve(this.db);
       return new Promise((res) => {
         try {
-          const rq = indexedDB.open('lahy-qalam', 1);
-          rq.onupgradeneeded = () => { const d = rq.result; d.createObjectStore('designs', { keyPath: 'id' }); d.createObjectStore('fonts', { keyPath: 'id' }); };
+          const rq = indexedDB.open('lahy-qalam', 2);
+          rq.onupgradeneeded = () => { const d = rq.result; for (const n of ['designs', 'fonts', 'kv']) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: 'id' }); };
           rq.onsuccess = () => { this.db = rq.result; res(this.db); };
           rq.onerror = () => res(null);
         } catch (e) { res(null); }
       });
     },
     async all(store) { const d = await this.open(); if (!d) return []; return new Promise(res => { const r = d.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); },
+    async get(store, id) { const d = await this.open(); if (!d) return null; return new Promise(res => { const r = d.transaction(store).objectStore(store).get(id); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); },
     async put(store, v) { const d = await this.open(); if (!d) return false; return new Promise(res => { const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).put(v); tx.oncomplete = () => res(true); tx.onerror = () => res(false); }); },
     async del(store, id) { const d = await this.open(); if (!d) return; return new Promise(res => { const tx = d.transaction(store, 'readwrite'); tx.objectStore(store).delete(id); tx.oncomplete = res; tx.onerror = res; }); },
   };
@@ -220,11 +226,12 @@
     S.view.x += (r.width - ls[0]) / 2; S.view.y += (r.height - ls[1]) / 2; S.lastStage = [r.width, r.height];
     render();
   }
+  let zoomT = 0;
   function zoomAt(f, sx, sy) {
     const r = stageRect(); if (sx == null) { sx = r.width / 2; sy = r.height / 2; }
     const z = Math.max(0.03, Math.min(40, S.view.z * f)); const k = z / S.view.z;
     S.view.x = sx - (sx - S.view.x) * k; S.view.y = sy - (sy - S.view.y) * k; S.view.z = z; S.fitted = false;
-    render();
+    renderView(); clearTimeout(zoomT); zoomT = setTimeout(render, 160);
   }
   const toScreen = (p) => [p[0] * S.view.z + S.view.x, p[1] * S.view.z + S.view.y];
   const toDoc = (sx, sy) => [(sx - S.view.x) / S.view.z, (sy - S.view.y) / S.view.z];
@@ -232,25 +239,22 @@
   function evScr(e) { const r = stageRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 
   /* ---------- rendering ---------- */
-  let rafId = 0;
+  let rafId = 0, drag = null;
   function render() { if (rafId) return; rafId = requestAnimationFrame(() => { rafId = 0; doRender(); }); }
   function changed(panelToo) { render(); if (panelToo) renderPanel(); autosave(); }
 
-  function styleAttrs(o, g, defs) {
-    const st = LQ.style(o); let fill = st.fill.c;
-    if (st.fill.t === 'grad' && g.bbox) {
-      const gl = LQ.gradLine(g.bbox, st.fill.a);
-      defs.push(`<linearGradient id="gr_${o.id}" gradientUnits="userSpaceOnUse" x1="${r2(gl[0])}" y1="${r2(gl[1])}" x2="${r2(gl[2])}" y2="${r2(gl[3])}"><stop offset="0" stop-color="${esc(st.fill.c)}"/><stop offset="1" stop-color="${esc(st.fill.c2)}"/></linearGradient>`);
-      fill = `url(#gr_${o.id})`;
-    }
-    let a = ` fill="${fill}"`;
-    if (st.stroke.on) a += ` stroke="${esc(st.stroke.c)}" stroke-width="${st.stroke.w}" stroke-linejoin="round" paint-order="stroke"`;
-    if (st.shadow.on) {
-      defs.push(`<filter id="sh_${o.id}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="${st.shadow.x}" dy="${st.shadow.y}" stdDeviation="${st.shadow.b / 2}" flood-color="${esc(st.shadow.c)}" flood-opacity="${st.shadow.o}"/></filter>`);
-      a += ` filter="url(#sh_${o.id})"`;
-    }
-    if (st.op < 1) a += ` opacity="${st.op}"`;
-    return a;
+  /* moving around the page only changes the view, not the drawing */
+  let viewRaf = 0;
+  function renderView() {
+    if (rafId || viewRaf) return;
+    viewRaf = requestAnimationFrame(() => { viewRaf = 0; $('#vp').setAttribute('transform', `translate(${r2(S.view.x)} ${r2(S.view.y)}) scale(${S.view.z})`); renderOverlay(); $('#zoomVal').textContent = Math.round(S.view.z * 100) + '%'; });
+  }
+  /* photos are shown from memory (blob) so a big picture is not decoded again on every frame */
+  const blobs = new Map();
+  function imgURL(src) {
+    if (!/^data:/.test(src)) return src; let u = blobs.get(src);
+    if (!u) { try { const m = /^data:([^;,]*)[^,]*,/.exec(src); u = URL.createObjectURL(new Blob([LQ.b64ToBuf(src.slice(m[0].length))], { type: m[1] })); } catch (e) { u = src; } blobs.set(src, u); }
+    return u;
   }
 
   function doRender() {
@@ -261,7 +265,11 @@
     // page
     defs.push('<pattern id="chk" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="20" height="20" fill="#fff"/><rect width="10" height="10" fill="#e8e8ec"/><rect x="10" y="10" width="10" height="10" fill="#e8e8ec"/></pattern>');
     defs.push('<filter id="pgsh" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="6" stdDeviation="14" flood-color="#000" flood-opacity=".35"/></filter>');
-    out += `<rect x="0" y="0" width="${doc.w}" height="${doc.h}" fill="${doc.bg && doc.bg.on ? esc(doc.bg.c) : 'url(#chk)'}" filter="url(#pgsh)"/>`;
+    out += `<rect x="0" y="0" width="${doc.w}" height="${doc.h}" fill="url(#chk)" filter="url(#pgsh)"/>`;
+    const same = (x, y) => [x, y], bg = LQ.bgSVG(doc, { id: 'p', sh: same }); defs.push(bg.defs); out += bg.body;
+    // picture-over-page blends need the page and the art in one group
+    const pv = Math.max(0.5, Math.min(2, Math.pow(2, Math.ceil(Math.log2(z * (window.devicePixelRatio || 1))))));
+    const busy = !!drag && drag.kind !== 'pan';
     if (S.grid) {
       const step = S.gridStep || (doc.w >= 1500 ? 100 : 50); let gp = '';
       for (let x = step; x < doc.w; x += step) gp += `M${x} 0V${doc.h}`;
@@ -274,23 +282,17 @@
       if (o.type === 'text' && !ensureFont(o.font)) continue;
       const lockA = o.locked ? ' data-locked="1"' : '';
       if (o.type === 'image') {
-        const m = LQ.objMatrix(o);
-        out += `<image href="${o.src}" x="${-o.w / 2}" y="${-o.h / 2}" width="${o.w}" height="${o.h}" preserveAspectRatio="none" transform="matrix(${m.map(r2).join(' ')})" opacity="${o.op == null ? 1 : o.op}" class="pc" data-id="${o.id}"${lockA}/>`;
+        const im = LQ.imageSVG(o, LQ.objMatrix(o), 'im_' + o.id, ` class="pc" data-id="${o.id}"${lockA}`, imgURL(o.src)); defs.push(im.defs); out += im.body;
         continue;
       }
       let g; try { g = LQ.docGeometry(o); } catch (e) { console.error(e); continue; }
       if (!g || !g.pieces.length) continue;
-      for (const fx of LQ.effectItems(o, g, LQ.style(o))) {
-        let fa = ` fill="${esc(fx.st.fill.c)}"`;
-        if (fx.st.stroke.on) fa += ` stroke="${esc(fx.st.stroke.c)}" stroke-width="${fx.st.stroke.w}" stroke-linejoin="round" paint-order="stroke"`;
-        if (fx.st.shadow && fx.st.shadow.on) { const sh = fx.st.shadow; defs.push(`<filter id="fx_${o.id}_${fx.fx}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="${sh.x}" dy="${sh.y}" stdDeviation="${sh.b / 2}" flood-color="${esc(sh.c)}" flood-opacity="${sh.o}"/></filter>`); fa += ` filter="url(#fx_${o.id}_${fx.fx})"`; }
-        if (fx.st.op < 1) fa += ` opacity="${fx.st.op}"`;
-        out += `<g${fa} pointer-events="none">` + fx.g.pieces.map(p => `<path d="${P.d(p.cmds)}"/>`).join('') + '</g>';
-      }
-      const sa = styleAttrs(o, g, defs);
-      let inner = '';
-      for (const p of g.pieces) inner += `<path class="pc" d="${P.d(p.cmds)}" data-id="${o.id}" data-gi="${p.gi}" data-part="${p.part}"${p.color ? ` fill="${esc(p.color)}"` : ''}${lockA}/>`;
-      out += `<g${sa}>${inner}</g>`;
+      const st = LQ.style(o), pe = st.fill.t === 'none' ? ' pointer-events="all"' : '';
+      try {
+        for (const fx of LQ.effectItems(o, g, st)) { const r = LQ.paint(fx, { id: 'x_' + o.id + fx.fx, sh: same, gattr: ' pointer-events="none"' }); defs.push(r.defs); out += r.body; }
+        const r = LQ.paint({ o, g, st }, { id: 'o_' + o.id, sh: same, scale: pv, fast: busy, key: o.id, attr: (p) => ` class="pc" data-id="${o.id}" data-gi="${p.gi}" data-part="${p.part}"${pe}${lockA}` });
+        defs.push(r.defs); out += r.body;
+      } catch (e) { console.error(e); }
     }
     // hit layer for small letters/dots at letter/dot levels
     if (glyphLvl) {
@@ -347,7 +349,7 @@
     const handle = (p, kind, cls, r) => { const q = toScreen(p); return `<circle cx="${r2(q[0])}" cy="${r2(q[1])}" r="${r || 6}" class="${cls || 'h'}" data-h="${kind}"/><circle cx="${r2(q[0])}" cy="${r2(q[1])}" r="16" class="hhit" data-h="${kind}"/>`; };
 
     const nodeObj = S.nodes && S.level === 'object' && obj(S.nodes.id);
-    if (nodeObj && nodeObj.type === 'path' && nodeObj.cmds) {
+    if (nodeObj && nodeObj.type === 'path' && NC(nodeObj)) {
       os += nodeOverlay(nodeObj, toScreen);
     } else if (S.level === 'object') {
       const objs = selObjs().filter(o => o.visible !== false);
@@ -373,7 +375,14 @@
         const bb = selBBox();
         if (bb) os += `<path d="M${S2([bb[0], bb[1]])}L${S2([bb[2], bb[1]])}L${S2([bb[2], bb[3]])}L${S2([bb[0], bb[3]])}Z" class="selbox" pointer-events="none"/>`;
         for (const o of objs) { const g = LQ.docGeometry(o); if (g) os += `<path d="M${g.corners.map(S2).join('L')}Z" class="selbox2" pointer-events="none"/>`; }
+        if (bb && objs.some(o => !o.locked)) {
+          [[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]]].forEach((p, i) => { os += handle(p, 'msc' + i); });
+          const tp = toScreen([(bb[0] + bb[2]) / 2, bb[1]]); os += `<path d="M${r2(tp[0])} ${r2(tp[1])}V${r2(tp[1] - 30)}" class="selbox" pointer-events="none"/><circle cx="${r2(tp[0])}" cy="${r2(tp[1] - 30)}" r="7" class="hrot" data-h="mrot"/><circle cx="${r2(tp[0])}" cy="${r2(tp[1] - 30)}" r="18" class="hhit" data-h="mrot"/>`;
+        }
       }
+      // aim a gradient with two dots on the page
+      const go = S.tab === 'style' && objs.length === 1 && !objs[0].locked && objs[0].type !== 'image' && objs[0], gs = go && LQ.style(go).fill, gg = gs && (gs.t === 'grad' || gs.t === 'radial') && gs.scope !== 'letter' && (go.type !== 'text' || LQ.fontReady(go.font)) && LQ.docGeometry(go);
+      if (gg && gg.bbox) { const l = LQ.fillLine(gs, gg.bbox), a = toScreen([l[0], l[1]]).map(r2), b = toScreen([l[2], l[3]]).map(r2); os += `<path d="M${a.join(' ')}L${b.join(' ')}" class="gline" pointer-events="none"/>` + [a, b].map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r="7" class="gdot" data-h="grad${i}"/><circle cx="${q[0]}" cy="${q[1]}" r="16" class="hhit" data-h="grad${i}"/>`).join(''); }
     } else {
       const o = activeText();
       if (o && LQ.fontReady(o.font)) {
@@ -406,6 +415,7 @@
       const pw = penWidth();
       od += `<path d="${P.d(LQ.penOutline(Object.assign({}, S.pen, { w: pw, pts: penLive })))}" fill="${esc(autoInk(LQ.defaultStyle()).fill.c)}" opacity=".85" pointer-events="none"/>`;
     }
+    if (X) { const x = X.overlay(); od += x.od; os += x.os; }
     if (marquee) { const a = marquee; od += `<rect x="${Math.min(a[0], a[2])}" y="${Math.min(a[1], a[3])}" width="${Math.abs(a[2] - a[0])}" height="${Math.abs(a[3] - a[1])}" class="marq"${NS}/>`; }
     $('#ovd').innerHTML = od;
     $('#ov').innerHTML = os;
@@ -422,7 +432,7 @@
   function renderQuickbar() {
     const q = $('#quickbar'); q.innerHTML = '';
     if (S.nodes && obj(S.nodes.id)) {
-      q.append(qb(null, t('delNode'), delNode, t('delNode')), qb(null, t('smoothNode'), smoothNode, t('smoothNode')), qb(null, t('done'), () => { S.nodes = null; render(); renderPanel(); }, '✓ ' + t('done')));
+      q.append(qb(null, t('delNode'), delNode, t('delNode')), qb(null, t('smoothNode'), smoothNode, t('smoothNode')), qb(null, t('cornerNode'), cornerNode, t('cornerNode')), qb(null, t('done'), () => { S.nodes = null; render(); renderPanel(); }, '✓ ' + t('done')));
     } else if (S.level === 'object' && S.sel.length) {
       q.append(qb('copy', t('duplicate'), duplicate), qb('mirror', t('mirrorCopy'), mirrorCopy), qb('up', t('toFront'), () => reorder(1)), qb('down', t('toBack'), () => reorder(-1)));
       const o = one(); if (o && o.type === 'text') q.append(qb(null, t('lvlGlyphTip'), () => { setLevel('glyph'); }, t('lvlGlyph')));
@@ -458,10 +468,12 @@
     S.tool = tl;
     document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl));
     stage().classList.toggle('tool-hand', tl === 'hand');
-    stage().classList.toggle('tool-pen', tl === 'pen');
+    if (tl !== 'bez' && X && X.bezActive()) X.bezFinish(false);
+    stage().classList.toggle('tool-pen', tl === 'pen' || tl === 'bez' || tl === 'cut' || tl === 'fold');
     if (tl === 'hand') hint(t('hintHand'));
     if (!S.doc) return;
-    if (tl === 'pen') { if (S.level !== 'object') setLevel('object'); S.nodes = null; hint(t('hintPen')); render(); renderPanel(); }
+    if (tl === 'bez' || tl === 'cut' || tl === 'fold') { if (S.level !== 'object') setLevel('object'); if (tl === 'bez') S.sel = []; S.nodes = null; S.tab = 'props'; hint(t(tl === 'bez' ? 'hintBez' : tl === 'cut' ? 'hintCut' : 'hintFold')); render(); renderPanel(); }
+    else if (tl === 'pen') { if (S.level !== 'object') setLevel('object'); S.nodes = null; hint(t('hintPen')); render(); renderPanel(); }
     else renderPanel();
   }
 
@@ -553,10 +565,15 @@
     pushUndo(); const ids = [];
     for (const o of objs) {
       const g = LQ.docGeometry(o); if (!g || !g.bbox) continue;
-      const cx = (g.bbox[0] + g.bbox[2]) / 2, cy = (g.bbox[1] + g.bbox[3]) / 2;
-      const cmds = [].concat(...g.pieces.map(p => P.map(p.cmds, (x, y) => [x - cx, y - cy])));
-      const n = { id: newId(), type: 'path', name: (o.type === 'text' ? o.text.slice(0, 18) : t('tShape')) + ' ✦', cmds, x: cx, y: cy, rot: 0, sx: 1, sy: 1, style: clone(o.style || LQ.defaultStyle()), visible: true };
-      const i = S.doc.objects.indexOf(o); S.doc.objects.splice(i, 1, n); ids.push(n.id);
+      const by = new Map(); for (const p of g.pieces) { const k = JSON.stringify(p.fill || p.color || 0); if (!by.has(k)) by.set(k, []); by.get(k).push(p); }
+      const gid = o.group || (by.size > 1 ? newId() : null), news = [];
+      for (const ps of by.values()) {
+        const bb = LQ.piecesBBox(ps), cx = r2((bb[0] + bb[2]) / 2), cy = r2((bb[1] + bb[3]) / 2), st = clone(o.style || LQ.defaultStyle());
+        if (ps[0].fill) st.fill = Object.assign(LQ.defaultStyle().fill, clone(ps[0].fill)); else if (ps[0].color) st.fill = Object.assign(LQ.style(o).fill, { t: 'solid', c: ps[0].color });
+        const n = { id: newId(), type: 'path', name: (o.type === 'text' ? o.text.slice(0, 18) : t('tShape')) + ' ✦', cmds: [].concat(...ps.map(p => P.map(p.cmds, (x, y) => [x - cx, y - cy]))), x: cx, y: cy, rot: 0, sx: 1, sy: 1, style: st, visible: true };
+        if (gid) n.group = gid; news.push(n); ids.push(n.id);
+      }
+      S.doc.objects.splice(S.doc.objects.indexOf(o), 1, ...news);
     }
     S.sel = ids; changed(true); toast(t('convertDone'));
   }
@@ -661,7 +678,7 @@
       let r = null; try { r = off.offset(it, dist, { join: 'round', insert: false }); } catch (e) { console.error(e); }
       if (!r) continue;
       const n = paperToObj(pp, r, o, objLabel(o) + ' ⧉'); if (!n) continue;
-      if (dist > 0) n.style = Object.assign(clone(n.style), { fill: S.offColor || '#e8772e' });
+      if (dist > 0) n.style = Object.assign(clone(n.style), { fill: Object.assign(LQ.defaultStyle().fill, { c: S.offColor || '#e8772e' }) });
       news.push([o, n]);
     }
     if (!news.length) return toast(t('boolFail'));
@@ -678,8 +695,8 @@
         btn(t('bool_intersect'), () => booleanOp('intersect'), 'sm'), btn(t('bool_exclude'), () => booleanOp('exclude'), 'sm')) :
         h('div', { class: 'btns' }, btn(t('bool_unite1'), () => booleanOp('unite'), 'sm')),
       slider2(t('offsetDist'), S.offD, -60, 120, 1, v => { S.offD = v; }),
-      h('div', { class: 'btns' }, btn(t('offsetPath'), () => offsetPath(S.offD || 0), 'sm or')),
-      n > 1 ? h('div', { class: 'btns' }, btn(t('group'), groupSel, 'sm'), objs.some(o => o.group) ? btn(t('ungroup'), ungroupSel, 'sm') : null) :
+      h('div', { class: 'btns' }, btn(t('offsetPath'), () => offsetPath(S.offD || 0), 'sm or')), X.shapeOps(n),
+      n > 1 ? h('div', { class: 'btns' }, objs.some(o => o.kufi) ? btn(t('kfEdit'), () => X.openKufi(objs.find(o => o.kufi)), 'sm or', 'grid') : null, btn(t('group'), groupSel, 'sm'), objs.some(o => o.group) ? btn(t('ungroup'), ungroupSel, 'sm') : null) :
         (objs[0].group ? h('div', { class: 'btns' }, btn(t('ungroup'), ungroupSel, 'sm')) : null));
   }
 
@@ -716,13 +733,17 @@
   function pathProps(o) {
     const out = [];
     if (o.pen) out.push(penSection(o));
+    if (o.sp) out.push(X.brushSection(o));
+    if (o.kufi) out.push(h('div', { class: 'btns' }, btn(t('kfEdit'), () => X.openKufi(o), 'sm or', 'grid')));
     out.push(sec(t('nodesSec'), h('div', { class: 'note', text: t('nodesHint') }), h('div', { class: 'btns' },
       btn(S.nodes && S.nodes.id === o.id ? t('done') : t('editNodes'), () => { if (S.nodes && S.nodes.id === o.id) S.nodes = null; else startNodes(o); render(); renderPanel(); }, 'sm' + (S.nodes && S.nodes.id === o.id ? ' on' : '')))));
+    if (S.nodes && S.nodes.id === o.id && !o.sp) out.push(X.nodeSection());
     return out;
   }
   /* ---------- Bézier node editing for outline (path) objects ---------- */
+  const NC = (o) => o.sp ? o.sp.cmds : o.cmds;
   function startNodes(o) {
-    if (o.pen) { pushUndo(); o.cmds = LQ.penOutline(o.pen).map(c => c.map((v, i) => i ? r2(v) : v)); delete o.pen; }
+    if (o.pen) { pushUndo(); o.cmds = LQ.penOutline(o.pen).map(c => c.map((v, i) => i ? r2(v) : v)); delete o.pen; delete o.sp; }
     if (S.tool === 'pen') setTool('select');
     S.nodes = { id: o.id, ci: 0, k: -1 }; S.sel = [o.id]; hint(t('hintNodes'));
   }
@@ -730,15 +751,19 @@
   const anchorOf = (c) => c.length >= 3 ? [c[c.length - 2], c[c.length - 1]] : null;
   function pickNode(o, pd) {
     const l = M.ap(M.inv(LQ.objMatrix(o)), pd[0], pd[1]); let best = -1, bd = Infinity;
-    o.cmds.forEach((c, i) => { const a = anchorOf(c); if (!a) return; const d = Math.hypot(a[0] - l[0], a[1] - l[1]); if (d < bd) { bd = d; best = i; } });
-    if (best >= 0) { S.nodes.k = best; S.nodes.ci = contourOf(o.cmds, best)[0]; }
+    NC(o).forEach((c, i) => { const a = anchorOf(c); if (!a) return; const d = Math.hypot(a[0] - l[0], a[1] - l[1]); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0) { S.nodes.k = best; S.nodes.ci = contourOf(NC(o), best)[0]; }
   }
-  function moveNode(cmds, k, j, dx, dy) {
+  function moveNode(cmds, k, j, dx, dy, brk) {
     const c = cmds[k]; if (!c) return cmds;
     const sh = (cc, i) => { if (cc && cc.length > i + 1) { cc[i] += dx; cc[i + 1] += dy; } };
-    if (j === 1) { sh(c, 1); return cmds; }
-    if (j === 2) { sh(c, 3); return cmds; }
-    const [s, e] = contourOf(cmds, k);
+    const [s, e] = contourOf(cmds, k), z0 = anchorOf(cmds[s]), z1 = anchorOf(cmds[e]), loop = e > s && Math.hypot(z0[0] - z1[0], z0[1] - z1[1]) < 1e-6;
+    if (j === 1 || j === 2) { // the partner handle turns with it when the point is smooth (Alt breaks the pair)
+      const ai = j === 1 ? k - 1 : k, a = anchorOf(cmds[ai]), oi = j === 1 ? (ai === s ? (loop ? e : -1) : ai) : (k === e ? (loop ? s + 1 : -1) : k + 1), oc = cmds[oi], p = j === 1 ? 1 : 3, op = j === 1 ? 3 : 1;
+      const v0 = [c[p] - a[0], c[p + 1] - a[1]]; sh(c, p); if (brk || !oc || oc[0] !== 'C') return cmds;
+      const w0 = [oc[op] - a[0], oc[op + 1] - a[1]], lv = Math.hypot(...v0), lw = Math.hypot(...w0); if (lv < 0.5 || lw < 0.5 || (v0[0] * w0[0] + v0[1] * w0[1]) / (lv * lw) > -0.995) return cmds;
+      const v1 = [c[p] - a[0], c[p + 1] - a[1]], l1 = Math.hypot(...v1); if (l1 > 0.5) { oc[op] = a[0] - v1[0] / l1 * lw; oc[op + 1] = a[1] - v1[1] / l1 * lw; } return cmds;
+    }
     const moveA = (i) => { const cc = cmds[i]; sh(cc, cc.length - 2); if (cc[0] === 'C') sh(cc, 3); const nx = cmds[i + 1]; if (nx && nx[0] === 'C') sh(nx, 1); };
     const a0 = anchorOf(cmds[s]), ae = anchorOf(cmds[e]);
     const closed = a0 && ae && e > s && Math.hypot(a0[0] - ae[0], a0[1] - ae[1]) < 1e-6;
@@ -748,33 +773,53 @@
   }
   function delNode() {
     const o = S.nodes && obj(S.nodes.id); if (!o || S.nodes.k < 0) return toast(t('pickNode'));
-    const k = S.nodes.k, c = o.cmds[k]; if (!c || c[0] === 'M' || c[0] === 'Z') return toast(t('pickNode'));
-    pushUndo(); o.cmds.splice(k, 1);
-    const [s, e] = contourOf(o.cmds, Math.min(k, o.cmds.length - 1));
-    if (e - s < 2) { let z = e + 1; while (z < o.cmds.length && o.cmds[z][0] === 'Z') z++; o.cmds.splice(s, z - s); }
+    const k = S.nodes.k, c = NC(o)[k]; if (!c || c[0] === 'M' || c[0] === 'Z') return toast(t('pickNode'));
+    pushUndo(); NC(o).splice(k, 1); if (o.sp && o.sp.ws) { const w = {}; for (const q in o.sp.ws) if (+q !== k) w[+q > k ? q - 1 : q] = o.sp.ws[q]; o.sp.ws = w; }
+    const [s, e] = contourOf(NC(o), Math.min(k, NC(o).length - 1));
+    if (e - s < 2) { let z = e + 1; while (z < NC(o).length && NC(o)[z][0] === 'Z') z++; NC(o).splice(s, z - s); }
     S.nodes.k = -1; changed(true);
+  }
+  /* click on the line itself: a new point there, without changing the shape */
+  function addNodeAt(o, pd) {
+    const l = M.ap(M.inv(LQ.objMatrix(o)), pd[0], pd[1]), cm = NC(o); let best = null, x = 0, y = 0, sx = 0, sy = 0;
+    cm.forEach((c, i) => {
+      if (c[0] === 'M') { x = sx = c[1]; y = sy = c[2]; return; } const e = c[0] === 'Z' ? [sx, sy] : anchorOf(c);
+      const q = c[0] === 'C' ? c.slice(1) : c[0] === 'Q' ? [x + (c[1] - x) * 2 / 3, y + (c[2] - y) * 2 / 3, e[0] + (c[1] - e[0]) * 2 / 3, e[1] + (c[2] - e[1]) * 2 / 3, ...e] : [x + (e[0] - x) / 3, y + (e[1] - y) / 3, x + (e[0] - x) * 2 / 3, y + (e[1] - y) * 2 / 3, ...e];
+      if (Math.hypot(e[0] - x, e[1] - y) > 1e-6) for (let n = 1; n < 40; n++) { const t1 = n / 40, s1 = 1 - t1, px = s1 ** 3 * x + 3 * s1 * s1 * t1 * q[0] + 3 * s1 * t1 * t1 * q[2] + t1 ** 3 * q[4], py = s1 ** 3 * y + 3 * s1 * s1 * t1 * q[1] + 3 * s1 * t1 * t1 * q[3] + t1 ** 3 * q[5], d = Math.hypot(px - l[0], py - l[1]); if (!best || d < best.d) best = { d, i, t: t1, p: [x, y], q, line: c[0] === 'L' || c[0] === 'Z', z: c[0] === 'Z' }; }
+      x = e[0]; y = e[1];
+    });
+    if (!best) return false; const { i, t: u, p, q, line, z } = best, mix = (a, b) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+    const A = mix(p, [q[0], q[1]]), B = mix([q[0], q[1]], [q[2], q[3]]), C = mix([q[2], q[3]], [q[4], q[5]]), D = mix(A, B), E = mix(B, C), F = mix(D, E);
+    pushUndo(); if (line) cm.splice(i, 0, ['L', ...mix(p, [q[4], q[5]])]); else cm.splice(i, 1, ['C', ...A, ...D, ...F], ['C', ...E, ...C, q[4], q[5]]);
+    if (o.sp && o.sp.ws) { const w = {}; for (const k in o.sp.ws) w[+k >= i ? +k + 1 : k] = o.sp.ws[k]; o.sp.ws = w; }
+    S.nodes.k = i; S.nodes.ci = contourOf(cm, i)[0]; changed(true); return true;
+  }
+  function cornerNode() {
+    const o = S.nodes && obj(S.nodes.id); if (!o || S.nodes.k < 0) return toast(t('pickNode')); const cm = NC(o), k = S.nodes.k, a = anchorOf(cm[k]); if (!a) return; const [s0, e0] = contourOf(cm, k); pushUndo();
+    if (cm[k][0] === 'C') { cm[k][3] = a[0]; cm[k][4] = a[1]; } const nk = k === e0 ? s0 + 1 : k + 1, nx = cm[nk]; if (nx && nx[0] === 'C') { nx[1] = a[0]; nx[2] = a[1]; } if (k === s0 && cm[e0][0] === 'C') { const z = anchorOf(cm[e0]); if (Math.hypot(z[0] - a[0], z[1] - a[1]) < 1e-6) { cm[e0][3] = a[0]; cm[e0][4] = a[1]; } }
+    changed(true);
   }
   /* make the curve through the selected node smooth: line up its two handles */
   function smoothNode() {
     const o = S.nodes && obj(S.nodes.id); if (!o || S.nodes.k < 0) return toast(t('pickNode'));
-    const k = S.nodes.k, c = o.cmds[k], a = anchorOf(c); if (!a) return;
-    const [s, e] = contourOf(o.cmds, k);
-    const prevA = anchorOf(o.cmds[k === s ? e - 1 : k - 1] || o.cmds[s]), nk = k === e ? s + 1 : k + 1, next = o.cmds[nk], nextA = next && anchorOf(next);
+    const k = S.nodes.k, c = NC(o)[k], a = anchorOf(c); if (!a) return;
+    const [s, e] = contourOf(NC(o), k);
+    const prevA = anchorOf(NC(o)[k === s ? e - 1 : k - 1] || NC(o)[s]), nk = k === e ? s + 1 : k + 1, next = NC(o)[nk], nextA = next && anchorOf(next);
     if (!prevA || !nextA) return;
     pushUndo();
     const tx = nextA[0] - prevA[0], ty = nextA[1] - prevA[1], tl = Math.hypot(tx, ty) || 1, ux = tx / tl, uy = ty / tl;
     const l1 = Math.hypot(a[0] - prevA[0], a[1] - prevA[1]) / 3, l2 = Math.hypot(nextA[0] - a[0], nextA[1] - a[1]) / 3;
-    const toC = (i, p0) => { const cc = o.cmds[i]; if (cc[0] === 'L') { const q = anchorOf(cc); o.cmds[i] = ['C', p0[0] + (q[0] - p0[0]) / 3, p0[1] + (q[1] - p0[1]) / 3, p0[0] + (q[0] - p0[0]) * 2 / 3, p0[1] + (q[1] - p0[1]) * 2 / 3, q[0], q[1]]; } else if (cc[0] === 'Q') { const q = anchorOf(cc); o.cmds[i] = ['C', p0[0] + (cc[1] - p0[0]) * 2 / 3, p0[1] + (cc[2] - p0[1]) * 2 / 3, q[0] + (cc[1] - q[0]) * 2 / 3, q[1] + (cc[2] - q[1]) * 2 / 3, q[0], q[1]]; } };
+    const toC = (i, p0) => { const cc = NC(o)[i]; if (cc[0] === 'L') { const q = anchorOf(cc); NC(o)[i] = ['C', p0[0] + (q[0] - p0[0]) / 3, p0[1] + (q[1] - p0[1]) / 3, p0[0] + (q[0] - p0[0]) * 2 / 3, p0[1] + (q[1] - p0[1]) * 2 / 3, q[0], q[1]]; } else if (cc[0] === 'Q') { const q = anchorOf(cc); NC(o)[i] = ['C', p0[0] + (cc[1] - p0[0]) * 2 / 3, p0[1] + (cc[2] - p0[1]) * 2 / 3, q[0] + (cc[1] - q[0]) * 2 / 3, q[1] + (cc[2] - q[1]) * 2 / 3, q[0], q[1]]; } };
     const kk = k === s ? e : k;
-    if (o.cmds[kk][0] !== 'M') toC(kk, prevA);
+    if (NC(o)[kk][0] !== 'M') toC(kk, prevA);
     toC(nk, a);
-    const ci = o.cmds[kk], cn = o.cmds[nk];
+    const ci = NC(o)[kk], cn = NC(o)[nk];
     if (ci[0] === 'C') { ci[3] = a[0] - ux * l1; ci[4] = a[1] - uy * l1; }
     if (cn[0] === 'C') { cn[1] = a[0] + ux * l2; cn[2] = a[1] + uy * l2; }
     changed(true);
   }
   function nodeOverlay(o, toScreen) {
-    const m = LQ.objMatrix(o), cm = o.cmds; let s = '';
+    const m = LQ.objMatrix(o), cm = NC(o); let s = '';
     const scr = (x, y) => toScreen(M.ap(m, x, y));
     const ci = S.nodes.ci, [cs, ce] = contourOf(cm, ci);
     let total = 0; for (const c of cm) if (c.length >= 3) total++;
@@ -988,7 +1033,7 @@
   }
 
   /* ---------- pointer interaction ---------- */
-  const pointers = new Map(); let drag = null; let spaceDown = false;
+  const pointers = new Map(); let spaceDown = false;
   function onDown(e) {
     if (e.button === 2) return;
     // a new gesture starts: forget any finger whose 'up' was lost (stops pinch from getting stuck)
@@ -1001,12 +1046,13 @@
     const pd = evDoc(e), ps = evScr(e);
     if (S.tool === 'hand' || spaceDown || e.button === 1) { drag = { kind: 'pan', s0: ps, v0: Object.assign({}, S.view) }; return; }
     if (S.tool === 'pen' && !ds.h) { if (S.level !== 'object') setLevel('object'); drag = { kind: 'pen', pts: [penPt(e, pd)] }; penLive = drag.pts; renderOverlay(); return; }
+    if (S.tool === 'bez' || S.tool === 'cut' || S.tool === 'fold') { if (S.level !== 'object') setLevel('object'); drag = X.down(e, pd); return; }
     if (ds.h) return startHandle(ds.h, e, pd, ps);
     const id = ds.id; const o = id && obj(id);
     const locked = o && o.locked;
     if (S.nodes) {
       const no = obj(S.nodes.id);
-      if (no && o === no && S.level === 'object') { pickNode(no, pd); render(); renderQuickbar(); return; }
+      if (no && o === no && S.level === 'object') { pickNode(no, pd); render(); renderPanel(); return; }
       S.nodes = null; renderPanel();
     }
     if (S.level === 'object') {
@@ -1042,12 +1088,15 @@
     if (hk.startsWith('nd:')) {
       const o = S.nodes && obj(S.nodes.id); if (!o) return;
       const [, k, j] = hk.split(':').map(Number);
-      S.nodes.k = k; drag = { kind: 'node', o, k, j, inv: M.inv(LQ.objMatrix(o)), start: clone(o.cmds), p0: pd, pushed: false };
+      if (S.nodes.k !== k) { S.nodes.k = k; if (o.sp) renderPanel(); } S.nodes.ci = contourOf(NC(o), k)[0]; drag = { kind: 'node', o, k, j, inv: M.inv(LQ.objMatrix(o)), start: clone(NC(o)), p0: pd, pushed: false };
       render(); return;
     }
     if (S.level === 'object') {
+      if (hk[0] === 'm') { const bb = selBBox(), i = +hk.slice(3); if (!bb) return; const cs = [[bb[2], bb[3]], [bb[0], bb[3]], [bb[0], bb[1]], [bb[2], bb[1]]]; drag = { kind: hk === 'mrot' ? 'mrot' : 'mscale', p0: pd, ctr: [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], opp: cs[i], start: selObjs().filter(x => !x.locked).map(x => ({ o: x, o0: clone(x) })), pushed: false }; return; }
       const o = one(); if (!o) return;
-      drag = { kind: 'h-' + hk.replace(/\d/, ''), o, o0: clone(o), p0: pd, c: [o.x, o.y], pushed: false };
+      if (hk.startsWith('grad')) { drag = { kind: 'grad', i: +hk[4], o, bb: LQ.docGeometry(o).bbox, l: LQ.fillLine(LQ.style(o).fill, LQ.docGeometry(o).bbox), p0: pd, pushed: false }; return; }
+      const g0 = LQ.docGeometry(o), ci = /^sc(\d)$/.exec(hk);
+      drag = { kind: 'h-' + hk.replace(/\d/, ''), o, o0: clone(o), p0: pd, c: [o.x, o.y], opp: ci && g0 ? g0.corners[(+ci[1] + 2) % 4] : null, pushed: false };
     } else {
       const o = activeText(); if (!o || !S.gsel) return;
       const L = LQ.layoutText(o); const lb = glyphLocalBox(o, S.gsel.gis);
@@ -1060,10 +1109,16 @@
     drag = { kind: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, m0: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], v0: Object.assign({}, S.view) };
     marquee = null;
   }
+  /* scale an object about a fixed point; outlines, shadows and bevels grow with it */
+  function scaleObj(o, o0, k, c) {
+    o.x = r2(c[0] + (o0.x - c[0]) * k); o.y = r2(c[1] + (o0.y - c[1]) * k); o.sx = Math.round(o0.sx * k * 1e4) / 1e4; o.sy = Math.round(o0.sy * k * 1e4) / 1e4;
+    if (o.type === 'image' || !o0.style) return; const s = o.style = LQ.style(o0), m = (a, ...ks) => { for (const q of ks) if (a[q]) a[q] = Math.round(a[q] * k * 100) / 100; };
+    m(s.stroke, 'w', 'dash'); m(s.shadow, 'b', 'x', 'y'); m(s.extrude, 'd'); m(s.outline2, 'w'); m(s.bevel, 'd'); m(s.inner, 'b', 'x', 'y'); m(s.glow, 'b'); m(s.reflect, 'gap', 'y', 'h'); m(s, 'blur');
+  }
   function ensurePushed() { if (!drag.pushed) { pushUndo(); drag.pushed = true; } }
   function onMove(e) {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, evScr(e));
-    if (!drag) return;
+    if (!drag) { if (S.tool === 'bez') X.hover(evDoc(e)); return; }
     const pd = evDoc(e), ps = evScr(e);
     const d = drag;
     if (d.kind === 'pinch') {
@@ -1071,17 +1126,32 @@
       const dist = Math.hypot(a[0] - b[0], a[1] - b[1]); const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
       const z = Math.max(0.03, Math.min(40, d.v0.z * dist / d.d0));
       const dx = (d.m0[0] - d.v0.x) / d.v0.z, dy = (d.m0[1] - d.v0.y) / d.v0.z;
-      S.view = { z, x: mid[0] - dx * z, y: mid[1] - dy * z }; S.fitted = false; render(); return;
+      S.view = { z, x: mid[0] - dx * z, y: mid[1] - dy * z }; S.fitted = false; renderView(); return;
     }
-    if (d.kind === 'pan') { S.view.x = d.v0.x + ps[0] - d.s0[0]; S.view.y = d.v0.y + ps[1] - d.s0[1]; S.fitted = false; render(); return; }
+    if (d.kind === 'pan') { S.view.x = d.v0.x + ps[0] - d.s0[0]; S.view.y = d.v0.y + ps[1] - d.s0[1]; S.fitted = false; renderView(); return; }
     if (d.kind === 'marq') { marquee = [d.p0[0], d.p0[1], pd[0], pd[1]]; render(); return; }
     if (d.kind === 'pen') {
       const q = d.pts[d.pts.length - 1];
       if (Math.hypot(pd[0] - q[0], pd[1] - q[1]) * S.view.z >= 1.2) { d.pts.push(penPt(e, pd)); penLive = d.pts; renderOverlay(); }
       return;
     }
+    if (d.kind === 'bez' || d.kind === 'cut') return X.move(e, pd, d);
     const dx = pd[0] - d.p0[0], dy = pd[1] - d.p0[1];
     if (!d.pushed && Math.hypot(dx, dy) * S.view.z < 2) return;
+    if (d.kind === 'grad') {
+      ensurePushed(); const l = d.l.slice(), w = d.bb[2] - d.bb[0] || 1, hh = d.bb[3] - d.bb[1] || 1; l[d.i * 2] = pd[0]; l[d.i * 2 + 1] = pd[1];
+      if (d.i === 0 && LQ.style(d.o).fill.t === 'radial') { l[2] = d.l[2] + dx; l[3] = d.l[3] + dy; }
+      d.o.style = LQ.style(d.o); d.o.style.fill.l = [(l[0] - d.bb[0]) / w, (l[1] - d.bb[1]) / hh, (l[2] - d.bb[0]) / w, (l[3] - d.bb[1]) / hh].map(v => Math.round(v * 1000) / 1000); render(); return;
+    }
+    if (d.kind === 'mscale') {
+      ensurePushed(); const c = e.altKey ? d.ctr : d.opp, u = [d.p0[0] - c[0], d.p0[1] - c[1]], r = Math.max(0.02, ((pd[0] - c[0]) * u[0] + (pd[1] - c[1]) * u[1]) / (u[0] * u[0] + u[1] * u[1] || 1));
+      for (const q of d.start) scaleObj(q.o, q.o0, r, c); render(); return;
+    }
+    if (d.kind === 'mrot') {
+      ensurePushed(); const c = d.ctr; let a = (Math.atan2(pd[1] - c[1], pd[0] - c[0]) - Math.atan2(d.p0[1] - c[1], d.p0[0] - c[0])) * 180 / Math.PI; if (e.shiftKey) a = Math.round(a / 15) * 15;
+      const m = M.mul(M.mul(M.tr(c[0], c[1]), M.rot(a)), M.tr(-c[0], -c[1]));
+      for (const q of d.start) { const p = M.ap(m, q.o0.x, q.o0.y); q.o.x = r2(p[0]); q.o.y = r2(p[1]); q.o.rot = r2((((q.o0.rot || 0) + a) % 360 + 540) % 360 - 180); } render(); return;
+    }
     if (d.kind === 'move') {
       ensurePushed();
       let mx = dx, my = dy; snapLines = [];
@@ -1106,7 +1176,7 @@
     if (d.kind === 'node') {
       ensurePushed();
       const v = M.vec(d.inv, dx, dy);
-      d.o.cmds = moveNode(clone(d.start), d.k, d.j, v[0], v[1]);
+      const nc = moveNode(clone(d.start), d.k, d.j, v[0], v[1], e.altKey); if (d.o.sp) d.o.sp.cmds = nc; else d.o.cmds = nc;
       render(); return;
     }
     if (d.kind === 'gmove' || d.kind === 'pmove') {
@@ -1122,7 +1192,10 @@
       const hk = d.kind.slice(2), o = d.o;
       if (S.level === 'object') {
         const c = d.c, o0 = d.o0;
-        if (hk === 'sc') { const r = Math.hypot(pd[0] - c[0], pd[1] - c[1]) / (Math.hypot(d.p0[0] - c[0], d.p0[1] - c[1]) || 1); o.sx = r2(Math.max(0.02, o0.sx * r) * 1000) / 1000; o.sy = r2(Math.max(0.02, o0.sy * r) * 1000) / 1000; }
+        if (hk === 'sc' && d.opp && !e.altKey) { // the opposite corner stays where it is; Alt scales from the middle
+          const u = [d.p0[0] - d.opp[0], d.p0[1] - d.opp[1]], r = Math.max(0.02, ((pd[0] - d.opp[0]) * u[0] + (pd[1] - d.opp[1]) * u[1]) / (u[0] * u[0] + u[1] * u[1] || 1));
+          scaleObj(o, o0, r, d.opp);
+        } else if (hk === 'sc') { const r = Math.hypot(pd[0] - c[0], pd[1] - c[1]) / (Math.hypot(d.p0[0] - c[0], d.p0[1] - c[1]) || 1); o.sx = r2(Math.max(0.02, o0.sx * r) * 1000) / 1000; o.sy = r2(Math.max(0.02, o0.sy * r) * 1000) / 1000; }
         else if (hk === 'sx' || hk === 'sy') {
           const a = (o0.rot || 0) * Math.PI / 180; const ax = hk === 'sx' ? [Math.cos(a), Math.sin(a)] : [-Math.sin(a), Math.cos(a)];
           const p1 = (pd[0] - c[0]) * ax[0] + (pd[1] - c[1]) * ax[1], p0 = (d.p0[0] - c[0]) * ax[0] + (d.p0[1] - c[1]) * ax[1];
@@ -1145,6 +1218,7 @@
     if (!drag) return;
     const d = drag;
     if (d.kind === 'pinch') { if (pointers.size < 2) drag = null; return; }
+    if (d.kind === 'bez' || d.kind === 'cut') { drag = null; X.up(d); return; }
     if (d.kind === 'pen') { drag = null; penLive = null; finishPen(d.pts); return; }
     if (d.kind === 'marq') {
       const a = marquee; marquee = null;
@@ -1163,12 +1237,14 @@
     const s = evScr(e);
     if (e.ctrlKey || e.metaKey || !e.shiftKey) {
       const f = Math.exp(-(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * (e.ctrlKey ? 0.01 : 0.0018));
-      if (e.shiftKey) { S.view.x -= e.deltaY; S.fitted = false; render(); } else zoomAt(f, s[0], s[1]);
-    } else { S.view.x -= e.deltaY; S.fitted = false; render(); }
+      if (e.shiftKey) { S.view.x -= e.deltaY; S.fitted = false; renderView(); } else zoomAt(f, s[0], s[1]);
+    } else { S.view.x -= e.deltaY; S.fitted = false; renderView(); }
   }
   function onDbl(e) {
-    const id = e.target.dataset && e.target.dataset.id; const o = id && obj(id);
-    if (o && o.type === 'path' && S.level === 'object' && S.tool !== 'pen' && !o.locked) { if (!S.nodes || S.nodes.id !== o.id) { S.sel = [o.id]; startNodes(o); pickNode(o, evDoc(e)); render(); renderPanel(); } return; }
+    if (S.tool === 'bez' || S.tool === 'cut' || S.tool === 'fold') return;
+    // the stage captures the pointer, so ask what is really under it
+    const hit = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.dataset && x.dataset.id), id = hit && hit.dataset.id; const o = id && obj(id);
+    if (o && o.type === 'path' && S.level === 'object' && S.tool !== 'pen' && !o.locked) { if (!S.nodes || S.nodes.id !== o.id) { S.sel = [o.id]; startNodes(o); pickNode(o, evDoc(e)); render(); renderPanel(); } else addNodeAt(o, evDoc(e)); return; }
     if (!o || o.type !== 'text') return;
     if (S.level === 'object') { S.sel = [o.id]; S.tab = 'props'; renderPanel(); openPanel(); setTimeout(() => { const ta = $('#tabBody textarea'); if (ta) ta.focus(); }, 30); }
   }
@@ -1177,14 +1253,18 @@
   function onKey(e) {
     const tg = e.target; const typing = tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA' || tg.tagName === 'SELECT');
     const mod = e.ctrlKey || e.metaKey; const k = e.key;
-    if (k === 'Escape') { if (!$('#modal').classList.contains('hidden')) return closeModal(); if (typing) return tg.blur(); if (S.nodes) { S.nodes = null; render(); renderPanel(); return; } if (S.tool === 'pen') return setTool('select'); if (S.level !== 'object') return setLevel('object'); S.sel = []; render(); renderPanel(); return; }
-    if (mod && (k === 'z' || k === 'Z')) { if (typing) return; e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+    if (k === 'Escape') { if (!$('#modal').classList.contains('hidden')) return closeModal(); if (typing) return tg.blur(); if (X.bezActive()) return X.bezFinish(false); if (S.nodes) { S.nodes = null; render(); renderPanel(); return; } if (S.tool !== 'select' && S.tool !== 'hand') return setTool('select'); if (S.level !== 'object') return setLevel('object'); S.sel = []; render(); renderPanel(); return; }
+    if (mod && (k === 'z' || k === 'Z')) { if (typing) return; e.preventDefault(); if (X.bezActive()) return X.bezBack(); return e.shiftKey ? redo() : undo(); }
     if (mod && (k === 'y' || k === 'Y')) { if (typing) return; e.preventDefault(); return redo(); }
     if (mod && (k === 's' || k === 'S')) { e.preventDefault(); return saveProject(); }
     if (mod && (k === 'n' || k === 'N')) { e.preventDefault(); return newDoc(); }
     if (mod && (k === 'e' || k === 'E')) { e.preventDefault(); return openExport(); }
     if (mod && (k === 'o' || k === 'O')) { e.preventDefault(); return openFile(); }
     if (typing) return;
+    if (X.bezActive() && (k === 'Enter' || k === 'Backspace')) { e.preventDefault(); return k === 'Enter' ? X.bezFinish(false) : X.bezBack(); }
+    if (!mod && (k === 'b' || k === 'B')) return setTool(S.tool === 'bez' ? 'select' : 'bez');
+    if (!mod && (k === 'f' || k === 'F')) return setTool(S.tool === 'fold' ? 'select' : 'fold');
+    if (!mod && (k === 'k' || k === 'K')) return setTool(S.tool === 'cut' ? 'select' : 'cut');
     if (mod && (k === 'd' || k === 'D')) { e.preventDefault(); return duplicate(); }
     if (mod && (k === 'g' || k === 'G')) { e.preventDefault(); return e.shiftKey ? ungroupSel() : groupSel(); }
     if (mod && (k === 'x' || k === 'X')) { if (!S.sel.length || S.level !== 'object') return; e.preventDefault(); copySel(); return delSel(); }
@@ -1274,8 +1354,7 @@
           h('div', { class: 'field' }, h('span', { text: t('width') }), h('input', { type: 'number', value: d.w, min: 50, max: 10000, on: { change: (e) => { pushUndo(); d.w = Math.max(50, +e.target.value || d.w); changed(); fit(); } } })),
           h('div', { class: 'field' }, h('span', { text: t('height') }), h('input', { type: 'number', value: d.h, min: 50, max: 10000, on: { change: (e) => { pushUndo(); d.h = Math.max(50, +e.target.value || d.h); changed(); fit(); } } }))),
         h('div', { class: 'chips', style: 'margin-top:8px' }, LQ.PageSizes.map(p => h('button', { class: 'chip' + (p.w === d.w && p.h === d.h ? ' on' : ''), on: { click: () => resizePage(p.w, p.h) } }, LQ.lang() === 'en' ? p.en : p.ku, h('small', { text: ' ' + p.w + '×' + p.h }))))),
-      sec(t('bg'), check(t('on'), d.bg.on, (v) => { d.bg.on = v; }), d.bg.on ? colorRow(t('color'), d.bg.c, (v) => { d.bg.c = v; }) : h('div', { class: 'note', text: t('transparent') })),
-    );
+      sec(t('bg'), check(t('on'), d.bg.on, (v) => { d.bg.on = v; }), d.bg.on ? colorRow(t('color'), d.bg.c, (v) => { d.bg.c = v; }) : h('div', { class: 'note', text: t('transparent') })), X.bgSection() || '', X.lightSection());
   }
   function resizePage(w, h2) {
     pushUndo(); const dx = (w - S.doc.w) / 2, dy = (h2 - S.doc.h) / 2;
@@ -1285,10 +1364,11 @@
 
   function propsObject() {
     const objs = selObjs();
+    if (S.tool === 'bez' || S.tool === 'cut' || S.tool === 'fold') return X.toolPanel();
     if (!objs.length) {
       if (S.tool === 'pen') return h('div', null, penSection(null), h('hr', { class: 'sep' }), pageSection());
       return h('div', null,
-        h('div', { class: 'bigadd' }, btn(t('toolText'), addText, 'or block', 'text'), h('div', { class: 'btns' }, btn(t('toolOrnS'), openOrnaments, '', 'orn'), btn(t('toolTplS'), openTemplates, '', 'tpl'))),
+        h('div', { class: 'bigadd' }, btn(t('ideas'), () => openIdeas(), 'or block', 'idea'), btn(t('toolText'), addText, 'block', 'text'), h('div', { class: 'btns' }, btn(t('toolOrnS'), openOrnaments, '', 'orn'), btn(t('toolTplS'), openTemplates, '', 'tpl'))),
         h('div', { class: 'note', text: t('pickObj') }), h('hr', { class: 'sep' }), pageSection());
     }
     if (objs.length > 1) {
@@ -1300,7 +1380,7 @@
     if (o.type === 'text') wrap.append(...textProps(o));
     else if (o.type === 'shape') wrap.append(...shapeProps(o));
     else if (o.type === 'path') wrap.append(...pathProps(o));
-    else if (o.type === 'image') wrap.append(sec(null, slider(t('opacity'), o.op == null ? 1 : o.op, 0.05, 1, 0.05, v => { o.op = v; })), h('div', { class: 'note', text: t('imgNote') }));
+    else if (o.type === 'image') wrap.append(X.imageProps(o));
     wrap.append(posSection(o), alignSection(false), actionsSection(o)); { const vs = vectorSection([o]); if (vs) wrap.append(vs); }
     return wrap;
   }
@@ -1430,7 +1510,8 @@
         slider(t('kashida'), v.st || 0, 0, 4000, 5, set((ov, x) => { ov.st = x; })),
         slider(t('kashPos'), v.sp == null ? 0.5 : v.sp, 0, 1, 0.01, set((ov, x) => { ov.sp = x; })),
         slider(t('kashBow'), v.kb == null ? (o.kbow == null ? 1 : o.kbow) : v.kb, 0, 3, 0.05, set((ov, x) => { ov.kb = x; }))),
-      colorRow(t('letterColor'), v.color || LQ.style(o).fill.c, (c) => editGlyphs(ov => { ov.color = c; })),
+      sec(t('metals'), X.metalRow(k => { pushUndo(); editGlyphs(ov => { ov.fill = LQ.metalFill(k); delete ov.color; }); changed(true); })),
+      colorRow(t('letterColor'), v.color || LQ.style(o).fill.c, (c) => editGlyphs(ov => { ov.color = c; delete ov.fill; })),
       sec(null, h('div', { class: 'btns' },
         btn(t('hideDots'), act(() => editGlyphs(ov => { ov.nodots = !ov.nodots; })), 'sm' + (v.nodots ? ' on' : '')),
         btn(t('hideLetter'), act(() => editGlyphs(ov => { ov.hide = true; })), 'sm', 'eyeoff'),
@@ -1461,7 +1542,8 @@
         slider(t('moveY'), v.dy || 0, -1500, 1500, 1, set((pv, x) => { pv.dy = x; })),
         slider(t('scale'), v.s || 1, 0.1, 5, 0.01, set((pv, x) => { pv.s = x; })),
         slider(t('rotate'), v.rot || 0, -180, 180, 1, set((pv, x) => { pv.rot = x; }))),
-      colorRow(t('color'), v.color || LQ.style(o).fill.c, (c) => editPart(pv => { pv.color = c; })),
+      sec(t('metals'), X.metalRow(k => { pushUndo(); editPart(pv => { pv.fill = LQ.metalFill(k); delete pv.color; }); changed(true); })),
+      colorRow(t('color'), v.color || LQ.style(o).fill.c, (c) => editPart(pv => { pv.color = c; delete pv.fill; })),
       h('div', { class: 'btns' }, btn(t('hide'), act(() => editPart(pv => { pv.hide = true; })), 'sm', 'eyeoff'), btn(t('resetLetter'), resetPart, 'sm', 'reset')));
     if (info && info.parts > 1) wrap.append(sec(t('dotsOf'), h('div', { class: 'chips' }, Array.from({ length: info.parts }, (_, i) => h('button', { class: 'chip' + (i === S.psel.part ? ' on' : ''), text: i === 0 ? t('body') : t('dot') + ' ' + i, on: { click: () => { S.psel.part = i; render(); renderPanel(); } } })))));
     return wrap;
@@ -1516,29 +1598,53 @@
     { k: 'fxNeon', f: (s) => { s.fill.t = 'solid'; s.fill.c = '#FFFFFF'; s.stroke.on = true; s.stroke.c = '#FF7A1A'; s.stroke.w = 6; s.shadow.on = true; s.shadow.c = '#FF7A1A'; s.shadow.b = 30; s.shadow.x = 0; s.shadow.y = 0; s.shadow.o = 0.9; } },
     { k: 'fxDouble', f: (s) => { s.stroke.on = true; s.stroke.c = '#FFFFFF'; s.stroke.w = 8; s.outline2.on = true; s.outline2.c = '#111111'; s.outline2.w = 10; } },
   ];
+  const off = (s) => { for (const k of ['stroke', 'shadow', 'extrude', 'outline2', 'bevel', 'inner', 'glow', 'reflect']) s[k].on = false; s.blur = 0; };
+  const setFill = (s, m) => { Object.assign(s.fill, LQ.metalFill(m)); };
+  FX_PRESETS[0].f = (s) => { off(s); s.fill.t = 'solid'; };
+  FX_PRESETS[1].f = (s) => { off(s); setFill(s, 'gold'); };
+  FX_PRESETS.splice(2, 0,
+    { k: 'fxGold3', f: (s, z) => { off(s); setFill(s, 'goldLemon'); Object.assign(s.bevel, { on: true, k: 'round', d: z * 0.026, h: 1, soft: 0.45, a: -110, el: 66, hi: 0.7, lo: 1, g: 0.18, hc: '#fffbd0', lc: '#6e4300' }); Object.assign(s.shadow, { on: true, c: '#000000', b: z * 0.02, x: 0, y: z * 0.01, o: 0.55 }); } },
+    { k: 'fxSilver3', f: (s, z) => { off(s); setFill(s, 'silverSoft'); Object.assign(s.bevel, { on: true, k: 'round', d: z * 0.026, h: 1, soft: 0.45, a: -110, el: 66, hi: 0.8, lo: 0.95, g: 0.2, hc: '#ffffff', lc: '#33363d' }); Object.assign(s.shadow, { on: true, c: '#000000', b: z * 0.02, x: 0, y: z * 0.01, o: 0.5 }); } },
+    { k: 'fxGoldCut', f: (s, z) => { off(s); setFill(s, 'goldSoft'); Object.assign(s.bevel, { on: true, k: 'chisel', d: z * 0.05, h: 0.9, soft: 0.06, a: -120, hi: 0.75, lo: 0.75, g: 0.35, hc: '#fff3c0', lc: '#4a2600' }); Object.assign(s.shadow, { on: true, c: '#000000', b: z * 0.02, x: 0, y: z * 0.01, o: 0.55 }); } },
+    { k: 'fxEmboss', f: (s, z) => { Object.assign(s.bevel, { on: true, k: 'round', d: z * 0.01, h: 0.8, soft: 0.4, a: -125, hi: 0.5, lo: 0.5, g: 0.2, hc: '#ffffff', lc: '#000000' }); } },
+    { k: 'fxLine', f: (s, z) => { off(s); s.stroke.on = true; s.stroke.c = s.fill.t === 'none' ? s.stroke.c : s.fill.c; s.stroke.w = Math.max(1, r2(z * 0.003)); s.fill.t = 'none'; } });
   function styleTab() {
     const objs = selObjs().filter(o => o.type !== 'image');
     if (!objs.length) return h('div', null, h('div', { class: 'note', text: t('pickObj') }), pageSection());
-    const o = objs[0]; const st = LQ.style(o);
-    const setAll = (fn) => { for (const x of objs) { x.style = LQ.style(x); fn(x.style); } };
+    const o = objs[0]; const st = LQ.style(o), f = st.fill, grad = f.t === 'grad' || f.t === 'radial', D = Math.max(S.doc.w, S.doc.h), mx = Math.round(D / 12);
+    const setAll = (fn) => { for (const x of objs) { x.style = LQ.style(x); fn(x.style, x); } };
     const live = (fn) => (v) => setAll(s => fn(s, v));
-    return h('div', null,
-      sec(t('fill'), chips([['solid', t('solid')], ['grad', t('gradient')]], st.fill.t, act2(v => setAll(s => { s.fill.t = v; })))),
-      colorRow(st.fill.t === 'grad' ? t('color') + ' ١' : t('color'), st.fill.c, live((s, v) => { s.fill.c = v; })),
-      st.fill.t === 'grad' ? colorRow(t('color2'), st.fill.c2, live((s, v) => { s.fill.c2 = v; })) : null,
-      st.fill.t === 'grad' ? sec(null, slider(t('angle'), st.fill.a, -180, 180, 1, live((s, v) => { s.fill.a = v; }))) : null,
+    const sl = (label, a, k, lo, hi, step) => slider(t(label), st[a][k], lo, hi, step, live((s, v) => { s[a][k] = v; }));
+    const block = (a, title, note, ...kids) => sec(t(title), note ? h('div', { class: 'note', text: t(note) }) : null, check(t('on'), st[a].on, v => setAll((s, x) => { s[a].on = v; if (v && a === 'reflect') reflectAxis(objs); })), st[a].on ? h('div', null, ...kids) : null);
+    const col = (label, a, k) => colorRow(t(label), st[a][k], live((s, v) => { s[a][k] = v; }));
+    const curMetal = Object.keys(LQ.METALS).find(k => JSON.stringify(LQ.METALS[k].s) === JSON.stringify(f.stops));
+    return h('div', null, objs.length === 1 ? X.foldSection() : null,
+      sec(t('fxPresets'), h('div', { class: 'chips' }, FX_PRESETS.map(pr => h('button', { class: 'chip', text: t(pr.k), on: { click: act(() => { const bb = selBBox(), z = bb ? Math.max(bb[2] - bb[0], bb[3] - bb[1]) : 300; setAll(s => pr.f(s, z)); }) } })))),
+      sec(t('metals'), X.metalRow(k => { pushUndo(); setAll(s => { const sc = s.fill.scope; setFill(s, k); s.fill.scope = sc; }); changed(true); }, grad ? curMetal : null)),
+      sec(t('fill'), chips([['solid', t('solid')], ['grad', t('gradient')], ['radial', t('radial')], ['none', t('noFill')]], f.t, act2(v => setAll(s => { s.fill.t = v; s.fill.l = null; if (v === 'none' && !s.stroke.on) { s.stroke.on = true; s.stroke.c = s.fill.c; } })))),
+      f.t === 'solid' ? colorRow(t('color'), f.c, live((s, v) => { s.fill.c = v; })) : null,
+      grad ? X.gradEditor(f, (fn) => setAll(s => fn(s.fill))) : null,
+      grad ? sec(null, chips([['object', t('scopeObj')], ['letter', t('scopeLetter')]], f.scope, act2(v => setAll(s => { s.fill.scope = v; })))) : null,
+      f.t === 'grad' ? sec(null, slider(t('angle'), f.a, -180, 180, 1, live((s, v) => { s.fill.a = v; s.fill.l = null; }))) : null,
+      grad && f.scope !== 'letter' && objs.length === 1 ? sec(null, h('div', { class: 'note', text: t('gradHint') }), f.l ? btn(t('gradReset'), act(() => setAll(s => { s.fill.l = null; })), 'sm', 'reset') : null) : null,
       h('hr', { class: 'sep' }),
-      sec(t('stroke'), check(t('on'), st.stroke.on, v => setAll(s => { s.stroke.on = v; })),
-        st.stroke.on ? h('div', null, slider(t('strokeW'), st.stroke.w, 0.5, 60, 0.5, live((s, v) => { s.stroke.w = v; })), colorRow(t('color'), st.stroke.c, live((s, v) => { s.stroke.c = v; }))) : null),
-      sec(t('shadow'), check(t('on'), st.shadow.on, v => setAll(s => { s.shadow.on = v; })),
-        st.shadow.on ? h('div', null, slider(t('blur'), st.shadow.b, 0, 80, 1, live((s, v) => { s.shadow.b = v; })), slider('X', st.shadow.x, -100, 100, 1, live((s, v) => { s.shadow.x = v; })), slider('Y', st.shadow.y, -100, 100, 1, live((s, v) => { s.shadow.y = v; })), slider(t('opacity'), st.shadow.o, 0, 1, 0.05, live((s, v) => { s.shadow.o = v; })), colorRow(t('color'), st.shadow.c, live((s, v) => { s.shadow.c = v; }))) : null),
-      sec(t('extrude'), h('div', { class: 'note', text: t('extrudeHint') }), check(t('on'), st.extrude.on, v => setAll(s => { s.extrude.on = v; })),
-        st.extrude.on ? h('div', null, slider(t('depth'), st.extrude.d, 1, 200, 1, live((s, v) => { s.extrude.d = v; })), slider(t('angle'), st.extrude.a, -180, 180, 1, live((s, v) => { s.extrude.a = v; })), colorRow(t('color'), st.extrude.c, live((s, v) => { s.extrude.c = v; }))) : null),
-      sec(t('outline2'), check(t('on'), st.outline2.on, v => setAll(s => { s.outline2.on = v; })),
-        st.outline2.on ? h('div', null, slider(t('strokeW'), st.outline2.w, 1, 120, 1, live((s, v) => { s.outline2.w = v; })), colorRow(t('color'), st.outline2.c, live((s, v) => { s.outline2.c = v; }))) : null),
-      sec(t('fxPresets'), h('div', { class: 'chips' }, FX_PRESETS.map(pr => h('button', { class: 'chip', text: t(pr.k), on: { click: act(() => setAll(s => pr.f(s))) } })))),
-      sec(null, slider(t('opacity'), st.op, 0.05, 1, 0.05, live((s, v) => { s.op = v; }))),
+      block('bevel', 'bevel', null, chips([['round', t('bvRound')], ['chisel', t('bvChisel')]], st.bevel.k, act2(v => setAll(s => { s.bevel.k = v; }))), h('div', { style: 'height:8px' }),
+        sl('bvSize', 'bevel', 'd', 1, mx, 0.5), sl('bvDepth', 'bevel', 'h', 0.1, 3, 0.05), sl('bvSoft', 'bevel', 'soft', 0, 1, 0.01), sl('bvAngle', 'bevel', 'a', -180, 180, 1), sl('bvEl', 'bevel', 'el', 10, 85, 1), sl('bvHi', 'bevel', 'hi', 0, 1.5, 0.05), sl('bvLo', 'bevel', 'lo', 0, 1.5, 0.05), sl('bvGloss', 'bevel', 'g', 0, 1.5, 0.05), col('bvHi', 'bevel', 'hc'), col('bvLc', 'bevel', 'lc')),
+      block('stroke', 'stroke', null, sl('strokeW', 'stroke', 'w', 0.5, 60, 0.5), sl('dash', 'stroke', 'dash', 0, 60, 1), sec(t('strokeMetal'), X.metalRow(k => { pushUndo(); setAll(s => { s.stroke.m = k; }); changed(true); }, st.stroke.m)), colorRow(t('color'), st.stroke.c, live((s, v) => { s.stroke.c = v; s.stroke.m = ''; }))),
+      block('shadow', 'shadow', null, sl('blur', 'shadow', 'b', 0, 80, 1), slider('X', st.shadow.x, -100, 100, 1, live((s, v) => { s.shadow.x = v; })), slider('Y', st.shadow.y, -100, 100, 1, live((s, v) => { s.shadow.y = v; })), sl('opacity', 'shadow', 'o', 0, 1, 0.05), col('color', 'shadow', 'c')),
+      block('inner', 'innerSh', null, sl('blur', 'inner', 'b', 0, 80, 1), slider('X', st.inner.x, -60, 60, 1, live((s, v) => { s.inner.x = v; })), slider('Y', st.inner.y, -60, 60, 1, live((s, v) => { s.inner.y = v; })), sl('opacity', 'inner', 'o', 0, 1, 0.05), col('color', 'inner', 'c')),
+      block('glow', 'glow', null, sl('blur', 'glow', 'b', 1, 80, 1), sl('opacity', 'glow', 'o', 0, 1, 0.05), col('color', 'glow', 'c')),
+      block('reflect', 'reflect', null, sl('opacity', 'reflect', 'o', 0, 1, 0.05), sl('rfLen', 'reflect', 'len', 0.1, 1, 0.05), sl('rfGap', 'reflect', 'gap', 0, 200, 1)),
+      block('extrude', 'extrude', 'extrudeHint', sl('depth', 'extrude', 'd', 1, 200, 1), sl('angle', 'extrude', 'a', -180, 180, 1), col('color', 'extrude', 'c')),
+      block('outline2', 'outline2', null, sl('strokeW', 'outline2', 'w', 1, 120, 1), col('color', 'outline2', 'c')),
+      sec(null, slider(t('opacity'), st.op, 0.05, 1, 0.05, live((s, v) => { s.op = v; })), slider(t('objBlur'), st.blur, 0, 80, 0.5, live((s, v) => { s.blur = v; }))),
+      sec(t('blend'), chips(['normal', 'screen', 'multiply', 'overlay', 'soft-light'].map(k => [k, t('bm_' + k)]), st.blend, act2(v => setAll(s => { s.blend = v; })))),
       h('div', { class: 'btns' }, btn(t('copyStyle'), () => { S.styleClip = clone(LQ.style(o)); toast(t('copied')); }, 'sm', 'copy'), S.styleClip ? btn(t('pasteStyle'), act(() => setAll(s => Object.assign(s, clone(S.styleClip)))), 'sm') : null));
+  }
+  /* one floor line for everything that is mirrored together */
+  function reflectAxis(objs) {
+    const bb = selBBox(); if (!bb) return; let y1 = -Infinity, y0 = Infinity; for (const o of objs) { const g = LQ.docGeometry(o); if (g && g.bbox) { y1 = Math.max(y1, g.bbox[3]); y0 = Math.min(y0, g.bbox[1]); } }
+    for (const o of objs) { o.style = LQ.style(o); if (isFinite(y1)) { o.style.reflect.y = r2(y1 - o.y); o.style.reflect.h = r2(y1 - y0); } }
   }
 
   /* layers tab */
@@ -1567,6 +1673,7 @@
 
   /* ---------- modal ---------- */
   function openModal(title, body, foot, small) {
+    delete $('#modal').dataset.keep;
     const card = $('#modalCard'); card.className = 'modal-card' + (small ? ' sm' : ''); card.innerHTML = '';
     card.append(h('div', { class: 'mh' }, h('h3', { text: title }), h('button', { class: 'x', title: t('close'), on: { click: closeModal } }, ic('close'))), h('div', { class: 'mb' }, body));
     if (foot) card.append(h('div', { class: 'mf' }, foot));
@@ -1672,7 +1779,7 @@
         const star = h('span', { class: 'btn sm ghost fav' + (favs.indexOf(f.id) >= 0 ? ' on' : ''), title: t('fontFav'), text: favs.indexOf(f.id) >= 0 ? '★' : '☆', on: { click: (e) => { e.stopPropagation(); toggleFav(f.id); draw(); } } });
         b.append(star);
         if (f.custom) { const rm = h('span', { class: 'btn sm ghost', title: t('removeFont'), on: { click: async (e) => { e.stopPropagation(); await DB.del('fonts', f.id); LQ.customFonts = LQ.customFonts.filter(x => x.id !== f.id); draw(); } } }, ic('trash')); b.append(rm); }
-        const fill = () => { pv.innerHTML = previewSVG(f.id, txt); const s = pv.querySelector('svg'); if (s) s.style.cssText = 'width:100%;height:100%'; };
+        const fill = () => { pv.innerHTML = previewSVG(f.id, txt); const s = pv.querySelector('svg'); if (s) s.style.cssText = 'width:100%;height:100%'; const m = LQ.missingChars(f.id, o.text), sm = b.querySelector('small'); if (m.length && sm) { sm.textContent = t('sc_' + f.script) + ' · ⚠ ' + t('fontLacks') + ' ' + m.join(' '); b.style.opacity = '.6'; } };
         if (LQ.fontReady(f.id)) fill(); else { pv.textContent = t('loading'); LQ.loadFont(f.id).then(fill).catch(() => { pv.textContent = '✕'; }); }
         grid.append(b);
       }
@@ -1711,7 +1818,7 @@
 
   /* ornaments dialog */
   const ORN_NAMES = { circle: ['بازنە', 'Circle'], ring: ['ئەڵقە', 'Ring'], doubleRing: ['دوو ئەڵقە', 'Double ring'], beadRing: ['ئەڵقەی خاڵ', 'Bead ring'], rect: ['چوارگۆشە', 'Rectangle'], frame: ['چوارچێوە', 'Frame'], doubleFrame: ['چوارچێوەی دووانە', 'Double frame'], nuqta: ['خاڵی قەڵەم', 'Pen nuqta'], star: ['ئەستێرە', 'Star'], khatam: ['خاتەم (٨ لا)', 'Khatam star'], polygon: ['فرەلا', 'Polygon'], shamsa: ['شەمسە', 'Shamsa'], flower: ['گوڵ', 'Flower'], crescent: ['مانگی یەکشەوە', 'Crescent'], arch: ['کەوانە (میحراب)', 'Arch'], archFrame: ['چوارچێوەی کەوانە', 'Arch frame'], drop: ['دڵۆپ', 'Drop'], leaf: ['گەڵا', 'Leaf'], heart: ['دڵ', 'Heart'], line: ['هێڵ', 'Line'], decoLine: ['هێڵی ڕازاوە', 'Deco line'], swirl: ['پێچ', 'Swirl'], corner: ['گۆشەی ڕازاوە', 'Corner'] };
-  function ornName(k) { const n = ORN_NAMES[k]; return n ? (LQ.lang() === 'en' ? n[1] : n[0]) : k; }
+  function ornName(k) { const n = ORN_NAMES[k] || LQ.Shapes.names[k]; return n ? (LQ.lang() === 'en' ? n[1] : n[0]) : k; }
   function openOrnaments() {
     const body = h('div');
     const grid = h('div', { class: 'ornGrid' });
@@ -1721,7 +1828,7 @@
       b.innerHTML = `<svg viewBox="-56 -56 112 112"><path d="${pcs.map(P.d).join('')}"/></svg>`;
       grid.append(b);
     }
-    body.append(sec(t('ornShapes'), grid));
+    body.append(sec(t('ornShapes'), grid), X.lightSection());
     const marks = ['﴾', '﴿', '۞', '۩', '۝', '✦', '❁', '❀', '٭', '۔', '؛', '«', '»', 'ﷲ', 'ﷺ', '﷽'];
     const mg = h('div', { class: 'ornGrid' }, marks.map(m => h('button', { class: 'orn', text: m, on: { click: () => { addMark(m); closeModal(); } } })));
     body.append(sec(t('ornMarks'), mg));
@@ -1928,6 +2035,11 @@
     body.append(sec(t('tplSizes'), h('div', { class: 'chips' }, LQ.PageSizes.map(p => h('button', { class: 'chip' + (p.w === S.doc.w && p.h === S.doc.h ? ' on' : ''), on: { click: () => { resizePage(p.w, p.h); closeModal(); } } }, LQ.lang() === 'en' ? p.en : p.ku, h('small', { text: ' ' + p.w + '×' + p.h }))))));
     const grid = h('div', { class: 'grid' });
     const name = (one() && one().type === 'text' && one().text.length <= 40 && one().text.indexOf('\n') < 0) ? one().text : '';
+    for (const tp of LQ.LogoTemplates) {
+      const th = h('div', { class: 'th', text: '…' });
+      grid.append(h('button', { class: 'card', on: { click: () => { const go = () => { applyTemplate(tp, name); closeModal(); }; if (S.doc.objects.length) confirmBox(t('tplReplace'), go); else go(); } } }, th, h('b', { text: LQ.lang() === 'en' ? tp.en : tp.ku })));
+      tp.make(name).then(d => { th.innerHTML = LQ.Export.svg(d, { area: 'page', background: true, scale: 0.4 }).replace(/<\?xml[^>]*>|<!--[^>]*-->/g, '').replace(/ id="/g, ' id="T' + tp.id + '_').replace(/url\(#/g, 'url(#T' + tp.id + '_'); }).catch(() => { th.textContent = '✕'; });
+    }
     for (const tp of LQ.Templates) {
       const d = tp.build(name); d.objects.forEach((o, i) => { o.id = 'tpl_' + tp.id + '_' + i; fixObj(o); });
       const th = h('div', { class: 'th' + (d.bg.c === '#111111' || d.bg.c === '#0f1b2d' ? ' dark' : '') , text: '…' });
@@ -1939,7 +2051,7 @@
     openModal(t('tplTitle'), body);
   }
   async function applyTemplate(tp, name) {
-    const d = tp.build(name);
+    const d = tp.make ? await tp.make(name) : tp.build(name);
     pushUndo();
     d.objects.forEach(o => { o.id = newId(); fixObj(o); });
     await ensureDocFonts(d);
@@ -1994,8 +2106,9 @@
           body.append(sec(t('expScale'), chips([[1, '1× · 72 DPI'], [2, '2× · 144 DPI'], [4, '4× · 288 DPI'], [8, '8× · 576 DPI']], EX.scale, (v) => { EX.scale = v; draw(); })));
           try { const C0 = LQ.Export.collect(S.doc, exportOpts()); const bw = C0.W, bh = C0.H; if (bw && bh) body.append(h('div', { class: 'note', text: '≈ ' + Math.round(bw * EX.scale) + ' × ' + Math.round(bh * EX.scale) + ' px' })); } catch (e) { /* size hint only */ }
         }
-        if (EX.fmt === 'svg' || EX.fmt === 'pdf' || EX.fmt === 'eps') body.append(h('div', { class: 'note', text: t('expNote') }));
-        if (S.doc.objects.some(o => o.type === 'image') && (EX.fmt === 'svg' || EX.fmt === 'pdf' || EX.fmt === 'eps')) body.append(h('div', { class: 'note warn', text: t('imgNote') }));
+        if (EX.fmt === 'pdf') body.append(sec(t('expLook'), chips([['vec', t('expVec')], ['pic', t('expPic')]], EX.look || 'vec', (v) => { EX.look = v; draw(); })));
+        if (EX.fmt === 'svg' || (EX.fmt === 'pdf' && EX.look !== 'pic') || EX.fmt === 'eps') body.append(h('div', { class: 'note', text: t('expNote') }));
+        if (((EX.fmt === 'pdf' && EX.look !== 'pic') || EX.fmt === 'eps') && !EX.mono && LQ.needsRaster(S.doc)) body.append(h('div', { class: 'note warn', text: t('lookWarn') }));
       }
     };
     draw();
@@ -2019,7 +2132,7 @@
     if (!C.items.length) return toast(t('exportEmpty'));
     try {
       if (EX.fmt === 'svg') await Native.save(base + '.svg', 'image/svg+xml', LQ.Export.svg(S.doc, o));
-      else if (EX.fmt === 'pdf') await Native.save(base + '.pdf', 'application/pdf', LQ.Export.pdf(S.doc, o));
+      else if (EX.fmt === 'pdf') await Native.save(base + '.pdf', 'application/pdf', EX.look === 'pic' && !o.mono ? await LQ.Export.pdfPicture(S.doc, o) : LQ.Export.pdf(S.doc, o));
       else if (EX.fmt === 'eps') await Native.save(base + '.eps', 'application/postscript', LQ.Export.eps(S.doc, o));
       else {
         const cv = await LQ.Export.raster(S.doc, Object.assign({}, o, { jpg: EX.fmt === 'jpg' }));
@@ -2122,14 +2235,10 @@
         im.onload = () => {
           // downscale big photos so autosave stays small
           let w = im.naturalWidth, hh = im.naturalHeight; let src = rd.result;
-          const maxD = 1600;
-          if (Math.max(w, hh) > maxD) { const k = maxD / Math.max(w, hh); const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(hh * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); src = cv.toDataURL('image/jpeg', 0.88); w = cv.width; hh = cv.height; }
+          const maxD = 2400;
+          if (Math.max(w, hh) > maxD) { const k = maxD / Math.max(w, hh); const cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(hh * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); src = /png|webp|svg|gif/i.test(file.type) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.9); w = cv.width; hh = cv.height; }
           const fitK = Math.min(S.doc.w * 0.8 / w, S.doc.h * 0.8 / hh, 1);
-          pushUndo();
-          addObject({ id: newId(), type: 'image', src, w: Math.round(w * fitK), h: Math.round(hh * fitK), x: S.doc.w / 2, y: S.doc.h / 2, rot: 0, sx: 1, sy: 1, op: 0.5, name: file.name });
-          // keep image under the writing
-          const a = S.doc.objects; a.unshift(a.pop());
-          changed(true); toast(t('imgAdded'));
+          X.askImage({ id: newId(), type: 'image', src, w: Math.round(w * fitK), h: Math.round(hh * fitK), x: S.doc.w / 2, y: S.doc.h / 2, rot: 0, sx: 1, sy: 1, op: 1, name: file.name, visible: true });
         };
         im.src = rd.result;
       };
@@ -2237,6 +2346,7 @@
     quran: () => openQuran(),
     glyphs: () => openGlyphs(),
     myGlyphs: () => openMyGlyphs(),
+    kufi: () => X.openKufi(), ideas: () => openIdeas(),
     guideLines: () => openGuideLines(),
     help: () => openHelp(),
     lahy: () => openLahyCard(),
@@ -2255,6 +2365,9 @@
     },
   };
 
+  X = LQ.studio({ S, h, t, btn, sec, chips, slider, slider2, check, colorRow, changed, render, renderPanel, renderOverlay, pushUndo, newId, fixObj, clone, obj, selObjs, one, toast, hint, toDoc, toScreen, toolColor: () => autoInk(LQ.defaultStyle()).fill.c, autoInk, ensurePaper, paperToObj, objToPaper, setLevel, setTool, selBBox, objLabel, openModal, closeModal, fit });
+  const openIdeas = LQ.ideas({ S, h, t, btn, sec, chips, pushUndo, newId, fixObj, one, changed, toast, setLevel, openModal, closeModal, fit });
+
   function wire() {
     document.addEventListener('click', (e) => {
       const a = e.target.closest('[data-act]'); if (a && ACTIONS[a.dataset.act]) { ACTIONS[a.dataset.act](); return; }
@@ -2263,7 +2376,7 @@
       const tb = e.target.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; renderPanel(); }
     });
     $('#btnAbout').addEventListener('click', openAbout);
-    $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal') closeModal(); });
+    $('#modal').addEventListener('pointerdown', (e) => { if (e.target.id === 'modal' && !e.target.dataset.keep) closeModal(); });
     $('#sheetGrip').addEventListener('click', () => { const p = $('#panel'); if (!p.classList.contains('open')) p.classList.add('open'); else p.classList.toggle('tall'); });
     const st = stage();
     st.addEventListener('pointerdown', onDown);
@@ -2276,6 +2389,9 @@
     st.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKeyUp);
+    // leaving or hiding the app: keep the last strokes too
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+    window.addEventListener('pagehide', () => saveNow());
     let rT = 0; window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(onStageResize, 80); });
     // drop files (.lahy, fonts, images)
     document.addEventListener('dragover', (e) => e.preventDefault());
@@ -2299,7 +2415,7 @@
     await LQ.init();
     await loadCustomFonts();
     let restored = false;
-    try { const s = localStorage.getItem('lq.doc'); if (s) { const d = JSON.parse(s); if (d && d.objects) { d.objects.forEach(fixObj); S.doc = d; restored = d.objects.length > 0; } } } catch (e) { /* ignore */ }
+    try { let s = localStorage.getItem('lq.doc'); const w = await DB.get('kv', 'work'); if (w && w.j && (!s || w.at >= (+localStorage.getItem('lq.docAt') || 0))) s = w.j; if (s) { const d = JSON.parse(s); if (d && d.objects) { d.objects.forEach(fixObj); S.doc = d; restored = d.objects.length > 0; } } } catch (e) { /* ignore */ }
     if (!S.doc) {
       S.doc = blankDoc();
       await LQ.loadFont('noto-nastaliq').catch(() => null);
@@ -2319,6 +2435,6 @@
     setTimeout(() => ['amiri', 'noto-nastaliq', 'aref-ruqaa', 'reem-kufi'].forEach(id => LQ.loadFont(id).catch(() => null)), 1500);
   }
   LQ.openProjectText = (txt) => loadProjectText(Promise.resolve(txt));
-  LQ.app = { closeModal, S, projectJSON, loadProjectText, groupSel, ungroupSel, booleanOp, offsetPath, ensurePaper, openMyGlyphs, saveSelToLib, svgToCmds, insertLibGlyph, importGlyphPack, myGlyphs, splitWords, glyphToPath, setTool, addShape, applyTemplate, render, renderPanel, fit, setLevel, stepGlyph, addText, openQuran, openGlyphs, openGuideLines, openHelp, alignSel, selectPiece, selectWord, changed, pushUndo, openExport, openFontDialog, openTemplates, openOrnaments, openAbout, openSettings, openGallery, toast, doExport, EX };
+  LQ.app = { X, saveNow, selBBox, closeModal, S, projectJSON, loadProjectText, groupSel, ungroupSel, booleanOp, offsetPath, ensurePaper, openMyGlyphs, saveSelToLib, svgToCmds, insertLibGlyph, importGlyphPack, myGlyphs, splitWords, glyphToPath, setTool, addShape, applyTemplate, render, renderPanel, fit, setLevel, stepGlyph, addText, openQuran, openGlyphs, openGuideLines, openHelp, alignSel, selectPiece, selectWord, changed, pushUndo, openExport, openFontDialog, openTemplates, openOrnaments, openAbout, openSettings, openGallery, toast, doExport, EX };
   window.addEventListener('DOMContentLoaded', () => { start().catch(e => { console.error(e); const sp = $('#splash'); if (sp) sp.remove(); toast('✕ ' + e.message); }); });
 })();

@@ -1,13 +1,13 @@
 {
-  "versionCode": 6,
-  "versionName": "2.4",
+  "versionCode": 7,
+  "versionName": "2.5",
   "page": "https://ravyarhasan2-maker.github.io/lahy-qalam/",
   "windows": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Windows.exe",
   "android": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Android.apk",
   "notes": {
-    "ckb": "گەشتی فێرکاری ئینتەراکتیڤ بۆ کەسی نوێ، ٨ فۆنتی نوێ (ڕوقعە ئینک، هارماتان، کوفی ئینک و...)، و ئاگادارکردنەوەی نوێکاری.",
-    "ar": "جولة تعليمية تفاعلية للمستخدم الجديد، و٨ خطوط جديدة، وإشعار بالتحديثات.",
-    "fa": "تور آموزشی تعاملی برای کاربر تازه، ۸ قلم جدید و اعلان به‌روزرسانی.",
-    "en": "An interactive tour for new users, 8 new fonts and update notifications."
+    "ckb": "بیرۆکەی لۆگۆ: ناوەکەت بنووسە و لۆگۆی ئامادە ببینە. زێڕ و زیوی 3D، سێبەری چەماوە، چەقۆ، کوفی چوارگۆشە، گۆڕینی وێنە بۆ ڤێکتەر، قاڵبی نوێ، و لۆگۆی نوێ.",
+    "ar": "أفكار شعارات: اكتب الاسم وشاهد شعارات جاهزة. ذهب وفضة ثلاثية الأبعاد، ظل الطيّ، السكين، الكوفي المربع، تحويل الصورة إلى متجه، قوالب جديدة وشعار جديد.",
+    "fa": "ایده‌های لوگو: نام را بنویس و لوگوهای آماده ببین. طلا و نقرهٔ سه‌بعدی، سایهٔ تا، چاقو، کوفی مربع، تبدیل تصویر به وکتور، قالب‌های تازه و لوگوی تازه.",
+    "en": "Logo ideas: type a name and see ready logos. 3D gold and silver, fold shading, knife, square Kufi, image to vector, new templates and a new app logo."
   }
 }

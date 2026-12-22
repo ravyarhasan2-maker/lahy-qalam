@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const LQ = window.LQ;
-  LQ.VERSION = '2.4.0'; LQ.VERSION_CODE = 6;
+  LQ.VERSION = '2.5.0'; LQ.VERSION_CODE = 7;
   const URL_JSON = 'https://ravyarhasan2-maker.github.io/lahy-qalam/version.json';
   const PAGE = 'https://ravyarhasan2-maker.github.io/lahy-qalam/';
   const X = {
