@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const LQ = window.LQ, M = LQ.M, P = LQ.P, t = LQ.t;
-  const VERSION = '2.5.0';
+  const VERSION = '2.6.0';
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -464,7 +464,7 @@
     if (l === 'glyph' && S.tab === 'layers') S.tab = 'props';
     render(); renderPanel();
   }
-  function setTool(tl) {
+  function setTool(tl) { window.LQStats && LQStats.feature('tool_'+tl);
     S.tool = tl;
     document.querySelectorAll('#toolbar [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === tl));
     stage().classList.toggle('tool-hand', tl === 'hand');
@@ -509,7 +509,7 @@
 
   /* ---------- object actions ---------- */
   function addObject(o, keepSel) { fixObj(o); S.doc.objects.push(o); if (!keepSel) { S.sel = [o.id]; if (S.level !== 'object') setLevel('object'); } return o; }
-  function addText() {
+  function addText() { window.LQStats && LQStats.feature('add_text');
     pushUndo();
     const last = S.doc.objects.slice().reverse().find(o => o.type === 'text');
     const size = Math.round(Math.min(S.doc.w, S.doc.h) / 7);
@@ -649,7 +649,7 @@
     const bb = P.bbox(cmds); const cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2;
     return { id: newId(), type: 'path', name, cmds: P.map(cmds, (x, y) => [r2(x - cx), r2(y - cy)]), x: r2(cx), y: r2(cy), rot: 0, sx: 1, sy: 1, style: clone(src.style || LQ.defaultStyle()), visible: true };
   }
-  async function booleanOp(kind) {
+  async function booleanOp(kind) { window.LQStats && LQStats.feature('bool_'+kind);
     const objs = selObjs().filter(o => o.type !== 'image').sort((a, b) => S.doc.objects.indexOf(a) - S.doc.objects.indexOf(b));
     if (objs.length < (kind === 'unite' ? 1 : 2)) return toast(t('boolNeed2'));
     let pp; try { pp = await ensurePaper(); } catch (e) { return toast(t('boolFail')); }
@@ -669,7 +669,7 @@
     S.doc.objects = S.doc.objects.filter(o => objs.indexOf(o) < 0);
     S.sel = [n.id]; changed(true); toast(t('boolDone'));
   }
-  async function offsetPath(dist) {
+  async function offsetPath(dist) { window.LQStats && LQStats.feature('offset');
     const objs = selObjs().filter(o => o.type !== 'image'); if (!objs.length) return toast(t('nothingSel'));
     let pp; try { pp = await ensurePaper(); } catch (e) { return toast(t('boolFail')); }
     const off = window.paperjsOffset; const ids = []; const news = [];
@@ -995,7 +995,7 @@
       changed(true);
     });
   }
-  function importGlyphPack(tx) {
+  function importGlyphPack(tx) { window.LQStats && LQStats.feature('glyph_pack_import');
     const j = JSON.parse(tx); if (!j || j.app !== 'lahy-qalam-glyphs' || !Array.isArray(j.glyphs)) throw new Error('bad');
     const cur = myGlyphs(); let k = 0;
     for (const g of j.glyphs) {
@@ -1007,7 +1007,7 @@
     if (setMyGlyphs(cur)) toast(k + ' ' + t('libImported'));
     return k;
   }
-  function openMyGlyphs() {
+  function openMyGlyphs() { window.LQStats && LQStats.feature('my_glyphs');
     const body = h('div');
     const draw = () => {
       body.innerHTML = ''; const list = myGlyphs();
@@ -1758,7 +1758,7 @@
     };
     draw();
   }
-  function openFontDialog(o) {
+  function openFontDialog(o) { window.LQStats && LQStats.feature('fonts');
     const body = h('div');
     const copyBtn = btn(t('expCopy'), copySVG, 'ghost', 'copy');
     const draw = () => {
@@ -1819,7 +1819,7 @@
   /* ornaments dialog */
   const ORN_NAMES = { circle: ['بازنە', 'Circle'], ring: ['ئەڵقە', 'Ring'], doubleRing: ['دوو ئەڵقە', 'Double ring'], beadRing: ['ئەڵقەی خاڵ', 'Bead ring'], rect: ['چوارگۆشە', 'Rectangle'], frame: ['چوارچێوە', 'Frame'], doubleFrame: ['چوارچێوەی دووانە', 'Double frame'], nuqta: ['خاڵی قەڵەم', 'Pen nuqta'], star: ['ئەستێرە', 'Star'], khatam: ['خاتەم (٨ لا)', 'Khatam star'], polygon: ['فرەلا', 'Polygon'], shamsa: ['شەمسە', 'Shamsa'], flower: ['گوڵ', 'Flower'], crescent: ['مانگی یەکشەوە', 'Crescent'], arch: ['کەوانە (میحراب)', 'Arch'], archFrame: ['چوارچێوەی کەوانە', 'Arch frame'], drop: ['دڵۆپ', 'Drop'], leaf: ['گەڵا', 'Leaf'], heart: ['دڵ', 'Heart'], line: ['هێڵ', 'Line'], decoLine: ['هێڵی ڕازاوە', 'Deco line'], swirl: ['پێچ', 'Swirl'], corner: ['گۆشەی ڕازاوە', 'Corner'] };
   function ornName(k) { const n = ORN_NAMES[k] || LQ.Shapes.names[k]; return n ? (LQ.lang() === 'en' ? n[1] : n[0]) : k; }
-  function openOrnaments() {
+  function openOrnaments() { window.LQStats && LQStats.feature('ornaments');
     const body = h('div');
     const grid = h('div', { class: 'ornGrid' });
     for (const kd of LQ.Shapes.list) {
@@ -1837,7 +1837,7 @@
     body.append(sec(t('ornHarakat'), h('div', { class: 'note', text: t('harakatHint') }), hg));
     openModal(t('ornTitle'), body);
   }
-  function addShape(kind) {
+  function addShape(kind) { window.LQStats && LQStats.feature('shape_'+kind);
     pushUndo();
     const s = Math.min(S.doc.w, S.doc.h) * (kind === 'line' || kind === 'decoLine' ? 0.6 : 0.3);
     const wide = kind === 'line' || kind === 'decoLine';
@@ -1868,7 +1868,7 @@
     return quranP;
   }
   const AR_DIG = (n) => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
-  async function openQuran() {
+  async function openQuran() { window.LQStats && LQStats.feature('quran');
     const body = h('div', { class: 'qpick' }, h('div', { class: 'note', text: '…' }));
     openModal(t('quranTitle'), body, null);
     let Q; try { Q = await loadQuran(); } catch (e) { body.innerHTML = ''; body.append(h('div', { class: 'note warn', text: t('quranFail') })); return; }
@@ -1913,7 +1913,7 @@
   }
 
   /* ---------- v2: every glyph of a font (ornaments, ligatures, swashes) ---------- */
-  function openGlyphs() {
+  function openGlyphs() { window.LQStats && LQStats.feature('glyph_browser');
     const o0 = activeText() || (one() && one().type === 'text' ? one() : null);
     const st = S.gb || (S.gb = { font: o0 ? o0.font : 'amiri', page: 0 });
     if (o0) st.font = o0.font;
@@ -1966,7 +1966,7 @@
     return `M${cx - rx} ${cy}a${rx} ${ry} 0 1 0 ${2 * rx} 0a${rx} ${ry} 0 1 0 ${-2 * rx} 0Z`;
   }
   LQ.guidePath = guidePath;
-  function openGuideLines() {
+  function openGuideLines() { window.LQStats && LQStats.feature('guides');
     const doc = S.doc; doc.guides = doc.guides || [];
     const body = h('div');
     const copyBtn = btn(t('expCopy'), copySVG, 'ghost', 'copy');
@@ -2014,7 +2014,7 @@
   }
 
   /* ---------- v2: quick guide (4 steps, learned from how calligraphers work) ---------- */
-  function openHelp() {
+  function openHelp() { window.LQStats && LQStats.feature('help');
     try { localStorage.setItem('lq.tour', '2'); } catch (e) { /* ignore */ }
     const steps = [['help1t', 'help1'], ['help2t', 'help2'], ['help3t', 'help3'], ['help4t', 'help4'], ['help5t', 'help5']];
     const body = h('div', { class: 'tour' }, steps.map(([a, b], i) => h('div', { class: 'tour-step' }, h('b', { class: 'n', text: LQ.lang() === 'en' ? String(i + 1) : AR_DIG(i + 1) }), h('div', null, h('b', { text: t(a) }), h('p', { text: t(b) })))),
@@ -2030,7 +2030,7 @@
     recentColors = [c].concat(recentColors.filter(x => x !== c)).slice(0, 8);
     try { localStorage.setItem('lq.recent', JSON.stringify(recentColors)); } catch (e) { /* ignore */ }
   }
-  function openTemplates() {
+  function openTemplates() { window.LQStats && LQStats.feature('templates');
     const body = h('div');
     body.append(sec(t('tplSizes'), h('div', { class: 'chips' }, LQ.PageSizes.map(p => h('button', { class: 'chip' + (p.w === S.doc.w && p.h === S.doc.h ? ' on' : ''), on: { click: () => { resizePage(p.w, p.h); closeModal(); } } }, LQ.lang() === 'en' ? p.en : p.ku, h('small', { text: ' ' + p.w + '×' + p.h }))))));
     const grid = h('div', { class: 'grid' });
@@ -2050,7 +2050,7 @@
     body.append(sec(t('tplDesigns'), grid));
     openModal(t('tplTitle'), body);
   }
-  async function applyTemplate(tp, name) {
+  async function applyTemplate(tp, name) { window.LQStats && LQStats.feature('template_apply');
     const d = tp.make ? await tp.make(name) : tp.build(name);
     pushUndo();
     d.objects.forEach(o => { o.id = newId(); fixObj(o); });
@@ -2061,7 +2061,7 @@
   }
 
   /* gallery */
-  async function openGallery() {
+  async function openGallery() { window.LQStats && LQStats.feature('gallery');
     const body = h('div');
     body.append(btn(t('galSave'), async () => { await saveToGallery(); openGallery(); }, 'or block', 'save'), h('div', { style: 'height:12px' }));
     const list = (await DB.all('designs')).sort((a, b) => b.date - a.date);
@@ -2087,7 +2087,7 @@
   /* export dialog */
   const EX = { fmt: 'svg', area: 'content', bg: false, mono: false, monoColor: '#000000', merge: false, scale: 2, margin: 20 };
   function fileBase() { return (S.doc.name || 'lahy-qalam').replace(/[\\/:*?"<>|]+/g, '').trim() || 'lahy-qalam'; }
-  function openExport() {
+  function openExport() { window.LQStats && LQStats.feature('export_dialog');
     const body = h('div');
     const copyBtn = btn(t('expCopy'), copySVG, 'ghost', 'copy');
     const draw = () => {
@@ -2130,6 +2130,7 @@
     if (EX.fmt === 'lahy') { closeModal(); return saveProject(); }
     const C = LQ.Export.collect(S.doc, o);
     if (!C.items.length) return toast(t('exportEmpty'));
+    try { if (window.LQStats) { LQStats.feature('export_' + EX.fmt); const fu = {}; S.doc.objects.forEach(o => { if (o.type === 'text' && o.font) fu[o.font] = 1; }); Object.keys(fu).slice(0, 12).forEach(f => LQStats.feature('font:' + f)); } } catch (e) { }
     try {
       if (EX.fmt === 'svg') await Native.save(base + '.svg', 'image/svg+xml', LQ.Export.svg(S.doc, o));
       else if (EX.fmt === 'pdf') await Native.save(base + '.pdf', 'application/pdf', EX.look === 'pic' && !o.mono ? await LQ.Export.pdfPicture(S.doc, o) : LQ.Export.pdf(S.doc, o));
@@ -2187,14 +2188,14 @@
     const manifest = { appVersion: VERSION, saved: new Date().toISOString(), objects: S.doc.objects.length, size: [S.doc.w, S.doc.h], fontsUsed: Array.from(used).map(id => { const m = LQ.fontMeta(id); return { id, name: m ? m.name : id, embedded: !!fonts[id] }; }) };
     return JSON.stringify({ app: 'lahy-qalam', v: 2, manifest, doc: S.doc, fonts });
   }
-  function saveProject() { Native.save(fileBase() + '.lahy', 'application/json', projectJSON()); }
+  function saveProject() { window.LQStats && LQStats.feature('save_project'); Native.save(fileBase() + '.lahy', 'application/json', projectJSON()); }
   function pickFile(accept, cb) {
     const fi = $('#fileIn'); fi.value = ''; fi.accept = accept;
     fi.onchange = () => { const f = fi.files && fi.files[0]; if (f) cb(f); };
     fi.click();
   }
   function openFile() { pickFile('.lahy,.json,application/json', (file) => loadProjectText(file.text())); }
-  async function loadProjectText(textP) {
+  async function loadProjectText(textP) { window.LQStats && LQStats.feature('open_project');
     {
       try {
         const j = JSON.parse(await textP);
@@ -2245,14 +2246,14 @@
       rd.readAsDataURL(file);
     }
   }
-  function newDoc() {
+  function newDoc() { window.LQStats && LQStats.feature('new_doc');
     const go = () => { pushUndo(); S.doc = blankDoc(); S.sel = []; S.gsel = null; S.psel = null; if (S.level !== 'object') setLevel('object'); changed(true); fit(); };
     if (S.doc.objects.length) confirmBox(t('newConfirm'), go); else go();
   }
 
   /* settings + about */
   function setPref(k, v) { try { localStorage.setItem('lq.' + k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) { /* ignore */ } }
-  function openSettings() {
+  function openSettings() { window.LQStats && LQStats.feature('settings');
     const fonts = LQ.catalog().filter(f => !f.ui);
     const fontSel = h('select', { on: { change: (e) => { S.defFont = e.target.value; setPref('defFont', S.defFont); } } },
       h('option', { value: '', text: t('defFontLast') }), fonts.map(f => h('option', { value: f.id, text: (LQ.lang() === 'en' ? (f.name || f.id) : (f.ku || f.name || f.id)) })));
@@ -2306,7 +2307,7 @@
       lahyLinks());
     openModal(t('lahyCardTitle'), body, h('div', { class: 'btns' }, btn(t('lahyWa'), () => Native.open('https://wa.me/9647706882915'), 'or'), btn(t('close'), closeModal, 'ghost')));
   }
-  function openAbout() {
+  function openAbout() { window.LQStats && LQStats.feature('about');
     const body = h('div', null,
       h('div', { class: 'about-hero' }, h('img', { src: 'img/logo.svg', alt: '' }), h('h2', { text: t('appName') }), h('p', { text: t('aboutLead') })),
       h('p', { text: t('aboutWho'), style: 'line-height:1.8' }),

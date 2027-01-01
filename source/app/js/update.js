@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const LQ = window.LQ;
-  LQ.VERSION = '2.5.0'; LQ.VERSION_CODE = 7;
+  LQ.VERSION = '2.6.0'; LQ.VERSION_CODE = 8;
   const URL_JSON = 'https://ravyarhasan2-maker.github.io/lahy-qalam/version.json';
   const PAGE = 'https://ravyarhasan2-maker.github.io/lahy-qalam/';
   const X = {
@@ -32,6 +32,7 @@
   }
 
   LQ.checkUpdate = async function (manual) {
+    window.LQStats && manual && LQStats.feature('check_update');
     try {
       const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
       const r = await fetch(URL_JSON + '?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal }); clearTimeout(to);

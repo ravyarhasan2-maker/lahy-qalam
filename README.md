@@ -12,6 +12,10 @@ Free calligraphy and logo maker for Arabic, Kurdish (Sorani) and Persian scripts
 
 The app tells you by itself when a new version is out (Settings → Check for updates).
 
+## New in 2.6
+
+- Anonymous daily usage counts (random id, app version, language, device model, screen size, country, counts of tools/exports/fonts used, crash names). No text, designs or file names are sent; nothing is shown in the app. See the privacy section on the download page.
+
 ## New in 2.5
 
 - Logo ideas: type a name, pick a style, script and symbol, and get many different logos. Every part stays editable.
