@@ -1,13 +1,13 @@
 {
-  "versionCode": 7,
-  "versionName": "2.5",
+  "versionCode": 8,
+  "versionName": "2.6",
   "page": "https://ravyarhasan2-maker.github.io/lahy-qalam/",
   "windows": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Windows.exe",
   "android": "https://github.com/ravyarhasan2-maker/lahy-qalam/releases/latest/download/LahyQalam-Android.apk",
   "notes": {
-    "ckb": "بیرۆکەی لۆگۆ: ناوەکەت بنووسە و لۆگۆی ئامادە ببینە. زێڕ و زیوی 3D، سێبەری چەماوە، چەقۆ، کوفی چوارگۆشە، گۆڕینی وێنە بۆ ڤێکتەر، قاڵبی نوێ، و لۆگۆی نوێ.",
-    "ar": "أفكار شعارات: اكتب الاسم وشاهد شعارات جاهزة. ذهب وفضة ثلاثية الأبعاد، ظل الطيّ، السكين، الكوفي المربع، تحويل الصورة إلى متجه، قوالب جديدة وشعار جديد.",
-    "fa": "ایده‌های لوگو: نام را بنویس و لوگوهای آماده ببین. طلا و نقرهٔ سه‌بعدی، سایهٔ تا، چاقو، کوفی مربع، تبدیل تصویر به وکتور، قالب‌های تازه و لوگوی تازه.",
-    "en": "Logo ideas: type a name and see ready logos. 3D gold and silver, fold shading, knife, square Kufi, image to vector, new templates and a new app logo."
+    "ckb": "ژمارەی بەکارهێنانی نەناسراو (بێ هیچ زانیاری کەسی یان دیزاین) بۆ باشترکردنی ئەپەکە. ئەپەکە هێشتا بێ ئینتەرنێت کار دەکات. چاکسازی بچووک.",
+    "ar": "إحصاءات استخدام مجهولة (دون أي بيانات شخصية أو تصاميم) لتحسين التطبيق. ما زال يعمل دون إنترنت. تحسينات صغيرة.",
+    "fa": "آمار استفادهٔ ناشناس (بدون هیچ اطلاعات شخصی یا طرح) برای بهبود برنامه. همچنان بدون اینترنت کار می‌کند. بهبودهای کوچک.",
+    "en": "Anonymous usage counts (no personal data, no designs) to improve the app. Still works offline. Small fixes."
   }
 }
